@@ -125,9 +125,12 @@ def retention_plan(report, retain_days, keep_latest):
     newest = set(sorted(dates, key=lambda name: (dates[name], name), reverse=True)[:keep_latest])
     counts = dict.fromkeys(("retain", "review", "needs_verified_copy", "blocked"), 0)
     sizes = dict.fromkeys(counts, 0)
+    custody_counts = dict.fromkeys(("matched", "missing", "unknown"), 0)
+    retained_custody = custody_counts.copy()
     decisions = []
     for archive in report["archives"]:
         name = archive["name"]
+        copies = archive["custody_packages"]
         if not eligible:
             decision, reason = "blocked", "inventory_attention"
         elif name == report["latest_archive"]:
@@ -136,15 +139,22 @@ def retention_plan(report, retain_days, keep_latest):
             decision, reason = "retain", "newest_archives"
         elif dates[name] >= cutoff:
             decision, reason = "retain", "within_retention_window"
-        elif not archive["custody_packages"]:
+        elif not copies:
             decision, reason = "needs_verified_copy", "no_matching_custody"
         else:
             decision, reason = "review", "outside_retention_window"
         counts[decision] += 1
         sizes[decision] += archive["bytes"] or 0
+        custody_status = "unknown"
+        if eligible and copies is not None:
+            custody_status = "matched" if copies else "missing"
+        custody_counts[custody_status] += 1
+        if decision == "retain":
+            retained_custody[custody_status] += 1
         decisions.append({"name": name, "decision": decision, "reason": reason})
     return {"status": "ready" if eligible else "blocked", "retain_days": retain_days, "keep_latest": keep_latest,
             "cutoff_at": cutoff.isoformat(), "archive_counts": counts, "logical_bytes": sizes,
+            "custody_coverage": {"all": custody_counts, "retained": retained_custody},
             "decisions": decisions}
 
 

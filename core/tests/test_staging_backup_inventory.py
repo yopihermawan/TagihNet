@@ -76,6 +76,7 @@ class BackupInventoryTests(SimpleTestCase):
         self.aged_archive('cutoff.tnbk', 7)
         ops.write_json(self.job_file, {**self.job, 'last_archive': str(tracked)})
         self.export('last', tracked)
+        self.export('duplicate', tracked)
         self.export('received', aged)
         os.utime(aged, (self.checked_at.timestamp(), self.checked_at.timestamp()))
 
@@ -91,6 +92,10 @@ class BackupInventoryTests(SimpleTestCase):
             'aged-without-copy.tnbk': ('needs_verified_copy', 'no_matching_custody'),
         })
         self.assertEqual(plan['archive_counts'], {'retain': 3, 'review': 1, 'needs_verified_copy': 1, 'blocked': 0})
+        self.assertEqual(plan['custody_coverage'], {
+            'all': {'matched': 2, 'missing': 3, 'unknown': 0},
+            'retained': {'matched': 1, 'missing': 2, 'unknown': 0},
+        })
         self.assertEqual(plan['logical_bytes']['review'], aged.stat().st_size)
         self.assertEqual(sum(plan['logical_bytes'].values()), report['archive_bytes'])
         self.assertEqual(inventory.retention_plan(report, 7, 3)['archive_counts']['review'], 0)
@@ -100,12 +105,21 @@ class BackupInventoryTests(SimpleTestCase):
         aged = self.aged_archive('aged.tnbk', 10)
         plan = inventory.retention_plan(self.inspect(), 7, 1)
         self.assertEqual(plan['archive_counts']['needs_verified_copy'], 1)
+        self.assertEqual(plan['custody_coverage'], {
+            'all': {'matched': 0, 'missing': 0, 'unknown': 2},
+            'retained': {'matched': 0, 'missing': 0, 'unknown': 1},
+        })
+        self.export()
         damaged = bytearray(aged.read_bytes())
         damaged[-1] ^= 1
         aged.write_bytes(damaged)
-        plan = inventory.retention_plan(self.inspect(), 7, 1)
+        plan = inventory.retention_plan(self.inspect(custody=True), 7, 1)
         self.assertEqual(plan['status'], 'blocked')
         self.assertEqual(plan['archive_counts'], {'retain': 0, 'review': 0, 'needs_verified_copy': 0, 'blocked': 2})
+        self.assertEqual(plan['custody_coverage'], {
+            'all': {'matched': 0, 'missing': 0, 'unknown': 2},
+            'retained': {'matched': 0, 'missing': 0, 'unknown': 0},
+        })
 
     def test_archive_identity_change_after_verification_blocks_retention(self):
         aged = self.aged_archive('aged.tnbk', 10)

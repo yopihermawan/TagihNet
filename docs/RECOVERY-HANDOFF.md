@@ -68,6 +68,8 @@ Arsip yang ditunjuk watcher, arsip terbaru sesuai jumlah pilihan, dan arsip yang
 
 Perintah menghasilkan laporan baca-saja dengan jumlah dan ukuran logis per kategori. Untuk keputusan retensi produksi, gunakan inventaris yang baru dan konfirmasi salinan pada media offsite serta aturan retensi organisasi.
 
+Ringkasan `custody_coverage` menghitung cakupan berdasarkan jumlah arsip, untuk seluruh inventaris (`all`) dan arsip yang dipertahankan (`retained`). `matched` menandai pasangan lokal terverifikasi dengan ciphertext dan fingerprint kunci MFA sumber yang cocok. `missing` berarti pemeriksaan selesai tanpa pasangan yang cocok. `unknown` berarti pemeriksaan kustodi dilewati atau inventaris diblokir. Gunakan `retained.missing` untuk menemukan kekurangan salinan pada arsip yang masih dipertahankan.
+
 ## Bukti pemulihan untuk penerima
 
 Pada staging sumber, buat paket untuk backup terpantau lalu terbitkan bukti saat hasil restore lab cocok dengan staging.
