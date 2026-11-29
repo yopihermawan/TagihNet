@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,7 +17,10 @@ sys.path.insert(0, str(ROOT))
 from core.backup_archive import atomic_output, generate_key, read_key, verify_archive
 from core.backup_database import pg_config, postgres_backup, postgres_restore
 from scripts.document_issuer_pg import check_metadata, compare_snapshots, snapshot_connection
-from scripts.verify_monitored_restore import connect
+from scripts.recovery_package import export_package, materials
+from scripts.recovery_receipt import write_receipt
+from scripts.verify_monitored_restore import RestoreCleanupError, connect, database_snapshot
+from scripts.verify_received_restore import verify_received
 
 LEGACY = "0017_isolation_scheduler"
 MIGRATION = "0018_network_recovery"
@@ -135,12 +139,13 @@ def verify(environ):
                    if name not in {"TAGIHNET_SECRET_KEY", "TAGIHNET_SECRET_KEY_FILE",
                                    "TAGIHNET_MFA_KEY", "TAGIHNET_MFA_KEY_FILE"}}
             env.update(DJANGO_SETTINGS_MODULE="config.settings", TAGIHNET_DATA_DIR=str(root / "app"))
-            with connect(config, config["NAME"], autocommit=True) as control, ExitStack() as databases:
+            with (connect(config, config["NAME"], autocommit=True) as control,
+                  ExitStack() as databases, ExitStack() as source_database):
                 role = control.execute("SELECT rolsuper,rolcreatedb FROM pg_roles WHERE rolname=current_user").fetchone()
                 if role != (False, True):
                     raise ValueError("Use a non-superuser lab role with CREATEDB")
                 phase = "legacy_fixture"
-                source = databases.enter_context(fresh_database(control, report))
+                source = source_database.enter_context(fresh_database(control, report))
                 for targets in (("auth",), ("sessions",), ("core", LEGACY)):
                     manage(env, source, "migrate", *targets, "--noinput", "--verbosity=0")
                 manage(env, source, "shell", "-c",
@@ -174,17 +179,34 @@ def verify(environ):
                        "from scripts.verify_network_recovery_migration import exercise_retry; exercise_retry()")
 
                 phase = "restore_legacy"
-                fallback = databases.enter_context(fresh_database(control, report))
-                postgres_restore(archive, fallback, key, source_env)
-                assert snapshot(config, source) == snapshot(config, fallback) == before
+                assert snapshot(config, source) == before
+                package, keys, receipt = root / "package", root / "keys", root / "receipt.json"
+                export_package(archive, key_file, root / "app/.mfa_key", package, keys)
+                with connect(config, source) as connection:
+                    logical_state = database_snapshot(connection)
+                mfa_count = len(before["tables"]["core_mfadevice"]["rows"])
+                write_receipt(receipt, materials(package, keys), logical_state, mfa_count)
+                receiver = root / "receiver"
+                receiver.mkdir(mode=0o700)
+                shutil.copytree(package, receiver / "package")
+                shutil.copytree(keys, receiver / "keys")
+                shutil.copy2(receipt, receiver / "receipt.json")
+                source_database.close()
+                assert control.execute("SELECT 1 FROM pg_database WHERE datname=%s", [source]).fetchone() is None
+                received = verify_received(receiver / "package", receiver / "keys", receiver / "receipt.json",
+                                           environ=env)
+                assert received["status"] == "passed" and received["disposable_database_removed"]
                 report.update(tables_preserved=len(before["tables"]),
                     rows_preserved=sum(len(table["rows"]) for table in before["tables"].values()),
                     sequences_verified=len(before["sequences"]), new_tables=1,
                     migration_metadata={table: len(ids) for table, ids in additions.items()},
-                    repeat_migration_unchanged=True, retry_replay_passed=True, legacy_archive_restored=True)
+                    repeat_migration_unchanged=True, retry_replay_passed=True, legacy_archive_restored=True,
+                    received_package_verified_after_source_removal=True)
                 phase = "cleanup"
         report["status"] = "passed"
     except Exception as error:
+        if isinstance(error, RestoreCleanupError):
+            report["cleanup"] = "failed"
         report["failures"].append("migration_" + type(error).__name__)
         report["failed_phase"] = phase
     return report

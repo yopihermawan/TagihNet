@@ -56,6 +56,22 @@ Inventaris mengautentikasi isi AES-GCM dan memeriksa penanda dump PostgreSQL `PG
 
 Pilih output baru di luar direktori arsip dan custody. Laporan diterbitkan sebagai file privat `0600`. Exit 0 berarti verifikasi lulus. Exit 1 menandai masalah seperti arsip rusak, pasangan parsial, backup terpantau di luar daftar, paket yang tidak cocok, atau perubahan metadata saat diperiksa. Saat dua direktori custody diberikan, backup terpantau harus memiliki paket yang cocok. Cadangan historis ditampilkan bersama status dan pasangan yang ditemukan. Ukuran logis membantu perencanaan retensi, sedangkan uji pemulihan database tetap mengikuti prosedur restore pada target terpisah.
 
+## Bukti pemulihan untuk penerima
+
+Pada staging sumber, buat paket untuk backup terpantau lalu terbitkan bukti saat hasil restore lab cocok dengan staging.
+
+```bash
+.venv/bin/python scripts/verify_monitored_restore.py --directory data/staging --package-dir "$PACKAGE_DIR" --keys-dir "$KEYS_DIR" --receipt-output "$RECEIPT_FILE" --output data/evidence/restore-sumber-baru.json
+```
+
+Bukti privat `0600` memuat ID paket, hash arsip, hash gabungan isi tabel, kolom, dan sequence, jumlah agregat, serta HMAC yang diturunkan dari kunci backup dengan konteks khusus bukti. Simpan bukti sebagai file tersendiri di luar struktur paket dan kustodi. Penerima memakai salinan ketiganya dan lab PostgreSQL loopback yang sudah aktif. Gunakan versi PostgreSQL yang sesuai dengan latihan sumber.
+
+```bash
+.venv/bin/python scripts/verify_received_restore.py --package-dir "$RECEIVED_PACKAGE_DIR" --keys-dir "$RECEIVED_KEYS_DIR" --receipt "$RECEIVED_RECEIPT_FILE" --output data/evidence/restore-penerima-baru.json
+```
+
+Verifier memeriksa HMAC dan kecocokan paket sebelum restore. Database lab baru harus cocok dengan bukti, termasuk dekripsi record MFA yang tersedia. Setelah pemeriksaan, database uji dibersihkan. Keberhasilan membuktikan verifikasi dari berkas penerima dengan PostgreSQL lab. Penerapan offsite memerlukan media dan akses kustodi independen yang disetujui organisasi.
+
 ## Memulihkan pada target baru
 
 Siapkan kode/dependency/image yang sesuai, direktori baru dan port loopback kosong. Baca panduan recovery sebelum tindakan berikut:

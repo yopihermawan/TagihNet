@@ -88,6 +88,8 @@ jobs:
               details += (f" Preserved {report['tables_preserved']} tables, {report['rows_preserved']} rows "
                           f"and verified {report['sequences_verified']} old sequences.")
               details += " Repeated migration, retry replay and pre-migration archive restore passed."
+              if report.get('received_package_verified_after_source_removal'):
+                  details += " Received package and receipt matched after the disposable source database was removed."
           else:
               details += f" Phase: {report['failed_phase']}. Failed checks: {', '.join(report['failures'])}."
           level = 'notice' if report['status'] == 'passed' else 'error'

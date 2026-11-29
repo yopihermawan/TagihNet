@@ -20,6 +20,11 @@ from scripts import postgres_lab, recovery_package as kit, staging_ops as ops
 from scripts.staging_backup import database_container
 from scripts.staging_backup_custody import matches_backup
 from scripts.staging_lab import compose, manifest
+from scripts.recovery_receipt import write_receipt
+
+
+class RestoreCleanupError(ArchiveError):
+    pass
 
 
 def database_snapshot(connection):
@@ -80,15 +85,20 @@ def connect(config, name, *, autocommit=False):
 
 
 @contextmanager
-def disposable_database(source_identity):
-    lab = postgres_lab.read_manifest()
-    info = postgres_lab.inspected(lab)
-    ports = info['NetworkSettings']['Ports'].get('5432/tcp')
-    if (info['Id'] == source_identity or info['State']['Running'] is not True
-            or ports != [{'HostIp': '127.0.0.1', 'HostPort': str(lab['port'])}]):
-        raise ArchiveError('Restore uji memerlukan lab PostgreSQL loopback yang terpisah dan aktif.')
-    environ = postgres_lab.connection_env(lab)
+def disposable_database(source_identity=None, *, environ=None):
+    explicit_lab = environ is not None
+    if environ is None:
+        lab = postgres_lab.read_manifest()
+        info = postgres_lab.inspected(lab)
+        ports = info['NetworkSettings']['Ports'].get('5432/tcp')
+        if (info['Id'] == source_identity or info['State']['Running'] is not True
+                or ports != [{'HostIp': '127.0.0.1', 'HostPort': str(lab['port'])}]):
+            raise ArchiveError('Restore uji memerlukan lab PostgreSQL loopback yang terpisah dan aktif.')
+        environ = postgres_lab.connection_env(lab)
     config = pg_config(environ)
+    if explicit_lab and (config['HOST'] != '127.0.0.1' or config['NAME'] not in {'tagihnet_lab', 'tagihnet_ci'}
+                         or environ.get('TAGIHNET_DEBUG') != '1' or environ.get('TAGIHNET_SIMULATION') != '1'):
+        raise ArchiveError('Pilih layanan PostgreSQL lab loopback.')
     target = 'tagihnet_restore_drill_' + uuid.uuid4().hex
     with connect(config, config['NAME'], autocommit=True) as control:
         role = control.execute('SELECT rolsuper, rolcreatedb FROM pg_roles WHERE rolname=current_user').fetchone()
@@ -100,10 +110,38 @@ def disposable_database(source_identity):
         try:
             yield target, environ, config
         finally:
-            control.execute(sql.SQL('DROP DATABASE {}').format(sql.Identifier(target)))
+            try:
+                control.execute(sql.SQL('DROP DATABASE {}').format(sql.Identifier(target)))
+            except Exception as error:
+                raise RestoreCleanupError('Database uji tidak dapat dibersihkan.') from error
 
 
-def verify_restore(directory, package, keys):
+@contextmanager
+def frozen_archive(archive, material):
+    with tempfile.TemporaryDirectory(prefix='tagihnet-checked-restore-') as folder:
+        frozen = Path(folder) / 'archive.tnbk'
+        kit.copy_archive(archive, frozen)
+        kit.verify_content(frozen, material)
+        yield frozen
+
+
+def restore_snapshot(frozen, material, *, source_identity=None, environ=None):
+    with disposable_database(source_identity, environ=environ) as (target, env, config):
+        began = time.monotonic()
+        postgres_restore(frozen, target, material.key, env)
+        duration = time.monotonic() - began
+        with connect(config, target) as restored:
+            actual = database_snapshot(restored)
+            cipher = Fernet(material.mfa)
+            with restored.cursor() as cursor:
+                cursor.execute('SELECT encrypted_secret FROM public.core_mfadevice')
+                for (secret,) in cursor:
+                    cipher.decrypt(secret.encode())
+                mfa_count = cursor.rowcount
+    return actual, duration, mfa_count
+
+
+def verify_restore(directory, package, keys, *, receipt_output=None):
     directory = Path(directory).resolve()
     package, keys = Path(package), Path(keys)
     state = manifest(directory)
@@ -124,24 +162,10 @@ def verify_restore(directory, package, keys):
     if not matches_backup(material.metadata, details, mfa_digest):
         raise ArchiveError('Paket harus cocok dengan arsip terpantau dan kunci MFA sumber.')
 
-    with tempfile.TemporaryDirectory(prefix='tagihnet-monitored-restore-') as folder:
-        frozen = Path(folder) / 'archive.tnbk'
-        kit.copy_archive(package / 'archive.tnbk', frozen)
-        kit.verify_content(frozen, material)
+    with frozen_archive(package / 'archive.tnbk', material) as frozen:
         source_identity = database_container(directory)
         before = source_snapshot(directory)
-        with disposable_database(source_identity) as (target, environ, config):
-            began = time.monotonic()
-            postgres_restore(frozen, target, material.key, environ)
-            duration = time.monotonic() - began
-            with connect(config, target) as restored:
-                actual = database_snapshot(restored)
-                cipher = Fernet(material.mfa)
-                with restored.cursor() as cursor:
-                    cursor.execute('SELECT encrypted_secret FROM public.core_mfadevice')
-                    for (secret,) in cursor:
-                        cipher.decrypt(secret.encode())
-                    mfa_count = cursor.rowcount
+        actual, duration, mfa_count = restore_snapshot(frozen, material, source_identity=source_identity)
 
     issues = []
     if before != source_snapshot(directory):
@@ -152,12 +176,16 @@ def verify_restore(directory, package, keys):
     matches = {part: actual[part] == before[part] for part in ('tables', 'columns', 'sequences')}
     if not all(matches.values()):
         issues.append('snapshot_differs_from_source')
-    return {'status': 'failed' if issues else 'passed', 'scope': 'local_postgresql_lab', 'issues': issues,
+    report = {'status': 'failed' if issues else 'passed', 'scope': 'local_postgresql_lab', 'issues': issues,
             'archive': archive.name, 'archive_created_at': details['created_at'], 'package_id': material.metadata['package_id'],
             'restore_seconds': round(duration, 3), 'tables_compared': len(actual['tables']), 'sequences_compared': len(actual['sequences']),
             'rows_compared': sum(row[0] for row in actual['tables'].values()), 'restored_mfa_records': mfa_count,
             'matches': matches,
             'disposable_database_removed': True}
+    if not issues and receipt_output is not None:
+        write_receipt(receipt_output, material, actual, mfa_count)
+        report['receipt_created'] = True
+    return report
 
 
 def main():
@@ -166,13 +194,16 @@ def main():
     parser.add_argument('--package-dir', type=Path, required=True)
     parser.add_argument('--keys-dir', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--receipt-output', type=Path)
     args = parser.parse_args()
     try:
-        if os.path.lexists(args.output) or any(args.output.resolve().is_relative_to(path.resolve())
-                                               for path in (args.package_dir, args.keys_dir)):
+        outputs = [args.output] if args.receipt_output is None else [args.output, args.receipt_output]
+        if (len({path.resolve() for path in outputs}) != len(outputs)
+                or any(os.path.lexists(output) or any(output.resolve().is_relative_to(path.resolve())
+                       for path in (args.package_dir, args.keys_dir)) for output in outputs)):
             raise ValueError('Gunakan output baru di luar direktori paket dan kunci.')
         with atomic_output(args.output) as stream:
-            result = verify_restore(args.directory, args.package_dir, args.keys_dir)
+            result = verify_restore(args.directory, args.package_dir, args.keys_dir, receipt_output=args.receipt_output)
             stream.write(json.dumps(result, sort_keys=True, indent=2).encode())
         print(json.dumps(result, sort_keys=True))
         return 0 if result['status'] == 'passed' else 1
