@@ -1,6 +1,6 @@
 # Status rilis TagihNet
 
-Pada 28 November 2026 WIB, **staging lokal simulasi** menjalankan rilis yang mempertahankan filter dan halaman pada alur faktur operator. Preflight aktif lulus pada skema `0018_network_recovery`. Digest aplikasi aktif adalah `8aebb0cf5f888d780213e4ec0042dcabf921c9688c34b0bf703e9cae49b3b60a`. Clone pemulihan sehat dengan worker tertahan. Watcher melaporkan peringatan penyimpanan pada 1.380 MiB tersedia dan ambang 1.536 MiB. [Bukti pembaruan staging](TEST-REPORT.md#penerapan-alur-kembali-ke-faktur-di-staging)
+Pada 29 November 2026 WIB, **staging lokal simulasi** menjalankan image dari commit `c56d386`. Preflight, HTTPS, dan pemeriksaan PostgreSQL lulus pada skema `0018_network_recovery`. Digest aplikasi aktif adalah `a905ae1b8b6fa57111f4cfb7fbed4ff3704f672f039623460d04519fd047e553`. Clone pemulihan sehat dengan worker tertahan. Watcher melaporkan 1.121 MiB tersedia dengan ambang 1.536 MiB. [Bukti pembaruan staging](TEST-REPORT.md#penerapan-rilis-pemeriksaan-runtime-di-staging)
 
 ## Hasil pengujian penerimaan
 
@@ -50,8 +50,8 @@ Nomor kriteria mengikuti brief awal. Istilah **Simulasi** menunjukkan alur yang 
 
 Pemulihan Compose dari backup terpantau 23 November mencocokkan 62 tabel, 327 baris, metadata kolom, dan 57 sequence. Setelah image kandidat diterapkan pada staging utama, ruang Docker yang tersedia sekitar 1,85 GiB dan estimasi pemulihan 0,90 GiB. Matriks fitur mencatat pengembangan tersisa, termasuk siklus penagihan fleksibel, cakupan wilayah, dan portal lanjutan. [Prosedur estimasi ruang](STAGING-OPERATIONS.md#estimasi-ruang-pemulihan-docker) · [Matriks fitur](FEATURE-MATRIX.md)
 
-Backup terpantau 28 November pukul 18.47 WIB lulus pemulihan ulang pada lab PostgreSQL. Jumlah baris, isi tabel, kolom, dan sequence cocok dengan staging sumber. Bukti privat tersedia di `data/evidence/monitored-restore-20261128.json`.
+Backup terpantau 29 November pukul 17.51 WIB lulus pemulihan ulang pada lab PostgreSQL. Isi 62 tabel, 327 baris, metadata kolom, dan 57 sequence cocok dengan staging sumber. Bukti privat tersedia di `data/evidence/staging-runtime-rollout-20261129.json`.
 
-Pemeriksaan baca-saja untuk ID image staging aktif memperkirakan sekitar 1.731 MiB untuk image uji beban Compose, dengan sekitar 1.380 MiB tersedia pada Docker VFS. Selisih perkiraan sekitar 351 MiB sebelum ruang untuk volume database dan overhead. [Pemeriksaan kapasitas uji beban](STAGING-LOAD.md#periksa-kapasitas-sebelum-uji)
+Pemeriksaan baca-saja untuk ID image staging aktif memperkirakan sekitar 1.732 MiB untuk image uji beban Compose, dengan sekitar 1.121 MiB tersedia pada Docker VFS. Selisih perkiraan sekitar 611 MiB sebelum ruang untuk volume database dan overhead. [Pemeriksaan kapasitas uji beban](STAGING-LOAD.md#periksa-kapasitas-sebelum-uji)
 
 Uji beban Compose pada runner GitHub lulus pada 28 November 2026 WIB. Seluruh 1.120 permintaan berhasil, p95 endpoint terburuk mencapai 690,01 ms pada 8 klien, dan proyek pengujian dibersihkan. Pengukuran kapasitas produksi tetap memakai infrastruktur dan integrasi target. [Hasil uji beban](STAGING-LOAD.md#uji-beban-compose-di-runner-github)

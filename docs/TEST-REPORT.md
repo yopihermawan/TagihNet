@@ -834,3 +834,11 @@ Gunicorn loopback dengan `DEBUG=0`, `SIMULATION=0`, dan SQLite sementara lulus p
 Lima tes baru mencakup urutan dan batas permintaan, mode health, kebijakan HSTS/CSP, cookie, kegagalan trust, dan validasi target. Suite SQLite lokal lulus 951 tes dengan satu tes penguncian PostgreSQL dilewati. Pemeriksaan Django dan migrasi bersih.
 
 Job Compose di GitHub lulus pemeriksaan HTTPS pada staging sementara dan membuktikan CA privat ditolak saat memakai trust store sistem. [Job staging](https://github.com/yopihermawan/TagihNet/actions/runs/46251175355/job/141309518836)
+
+## Penerapan rilis pemeriksaan runtime di staging
+
+Pada 29 November 2026 WIB, kandidat dari commit `c56d386` lulus verifikasi dependensi, digest aplikasi, dan skema lewat PostgreSQL `verify-full` dalam transaksi baca-saja. Backup terpantau pukul 17.51 WIB dipulihkan ulang di lab saat worker dijeda. Seluruh 62 tabel, 327 baris, metadata kolom, dan 57 sequence cocok. CI pada commit kandidat lulus. [Hasil CI](https://github.com/yopihermawan/TagihNet/actions/runs/46251623848)
+
+Staging utama memakai image `sha256:f9ddf884072a4093463695f13802fdda34bb00ca2766969842b29323cdac4919` setelah migrator, web, dan worker diganti satu per satu. PostgreSQL, volume, dan riwayat migrasi terverifikasi. Perintah PostgreSQL pada image aktif lulus dengan 33 migrasi terpasang. Probe HTTPS lulus pada TLS 1.3, dan halaman login serta aset CSS menerima HTTP 200. Image sebelumnya `sha256:bd9cc62300370ef3adf2529900e9de67e07c120ca7b43f8661405a35ccef2c94` tersedia untuk rollback skema yang sama.
+
+Clone pemulihan sehat dengan worker tertahan. Watcher staging aktif kembali, dan pembacaan akhir menunjukkan sekitar 1.121 MiB tersedia pada Docker VFS. Estimasi image untuk uji beban Compose lengkap mencapai 1.732 MiB. Bukti privat tersedia di `data/evidence/staging-runtime-rollout-20261129.json`.
