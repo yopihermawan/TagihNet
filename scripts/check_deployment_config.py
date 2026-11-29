@@ -15,16 +15,8 @@ from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.core.validators import validate_email
 
 from config.database import database_config
-from config.deployment import smtp_port, valid_dns_name, valid_mfa_key, valid_session_key
+from config.deployment import is_ip, smtp_port, valid_dns_name, valid_mfa_key, valid_network_host, valid_session_key
 from config.secret_files import read_secret
-
-
-def is_ip(value):
-    try:
-        ipaddress.ip_address(value)
-    except ValueError:
-        return False
-    return True
 
 
 def allowed_host(value):
@@ -63,7 +55,7 @@ def check_database(environ):
     except (OSError, ImproperlyConfigured, ValueError):
         return False, False
     host = config["HOST"]
-    host_valid = valid_dns_name(host) or is_ip(host)
+    host_valid = valid_network_host(host)
     ca = config["OPTIONS"].get("sslrootcert")
     try:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -84,7 +76,7 @@ def check_smtp(environ):
     sender = environ.get("TAGIHNET_FROM_EMAIL", "")
     try:
         smtp_port(environ)
-        endpoint = valid_dns_name(host) or is_ip(host)
+        endpoint = valid_network_host(host)
     except ImproperlyConfigured:
         endpoint = False
     try:

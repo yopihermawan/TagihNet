@@ -18,6 +18,18 @@ Atur endpoint PostgreSQL, identitas role aplikasi, password, dan TLS `verify-ful
 
 Exit 0 berarti konfigurasi yang diperiksa lulus. Exit 1 menampilkan kode pemeriksaan yang perlu diperbaiki. Keluaran JSON hanya memuat status dan kode. Pemeriksaan membaca konfigurasi dan berkas, dengan `production_ready` bernilai false. Verifikasi target berikutnya mencakup TLS publik, koneksi dan privilege PostgreSQL, pengiriman lewat penyedia SMTP, pemulihan backup, dan integrasi pada lingkungan tujuan. [Prasyarat rilis produksi](RELEASE-STATUS.md#prasyarat-rilis-produksi)
 
+### Verifikasi koneksi PostgreSQL target
+
+Setelah PostgreSQL tersedia, jalankan perintah dari lingkungan aplikasi dengan konfigurasi dan role runtime yang sama.
+
+```bash
+.venv/bin/python manage.py check_postgres_runtime
+```
+
+Perintah memerlukan koneksi jaringan PostgreSQL dengan `verify-full`. Transaksi memakai `REPEATABLE READ`, `READ ONLY`, serta batas statement dan lock lima detik. Pemeriksaan memastikan TLS aktif, identitas role cocok, role bebas dari hak administratif yang diperiksa, serta pembuatan objek skema dan kepemilikan tabel bisnis berada di luar role runtime. Perintah memeriksa hak `SELECT` tabel yang dikelola Django dan menyandingkan riwayat migrasi dengan checkout. Verifikasi operasi tulis dilakukan melalui tes penerimaan di target uji.
+
+Keluaran JSON mencatat status, kode gagal, dan jumlah migrasi. Exit 0 mensyaratkan seluruh pemeriksaan lulus. Exit 1 menunjukkan konfigurasi, koneksi, privilege, atau migrasi perlu diperiksa.
+
 ## Pilih image untuk satu proyek
 
 Build memakai versi kode/dependency yang ingin diuji. Catat commit/working tree dan image ID hasil build. Dari root checkout:

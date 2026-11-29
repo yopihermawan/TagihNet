@@ -21,6 +21,18 @@ def wait_healthy(directory):
     raise AssertionError('Docker and HTTPS health did not both become ready')
 
 
+def runtime_database(directory, failures=(), *, migrator=False):
+    service = ('run', '--rm', '--no-deps', 'migrate') if migrator else ('exec', '-T', 'web')
+    result = compose(directory, *service, 'python', 'manage.py', 'check_postgres_runtime',
+                     capture=True, check=False, timeout=30)
+    report = json.loads(result.stdout)
+    assert report['production_ready'] is False
+    assert report['checks']['transaction_read_only'] and report['checks']['tls_active']
+    assert result.returncode == int(bool(failures))
+    assert set(report['failures']) == set(failures), report['failures']
+    return report
+
+
 def active(directory,fingerprint):
     policy=ops.policy(directory);job=ops.read_json(directory/'ops/backup.json')
     package=directory.parent/'preflight-package';keys=directory.parent/'preflight-custody'
@@ -32,6 +44,8 @@ def active(directory,fingerprint):
     assert compose(directory,'ps','--quiet',capture=True).stdout.split()==old_ids
     up(directory,capture=True)  # Pinned image is accepted by Compose, without data/schema changes.
     wait_healthy(directory)
+    runtime_database(directory)
+    runtime_database(directory, ('schema_ddl_denied', 'table_ownership_separated'), migrator=True)
     result=check(directory,expected,package,keys)
     assert result['status']=='passed',result['issues']
     assert result['production_ready'] is False and result['scope']=='local_simulation'
@@ -39,6 +53,7 @@ def active(directory,fingerprint):
     assert bad['status']=='failed' and any(i['code']=='image_mismatch' for i in bad['issues'])
     assert fingerprint(directory)==before
     assert (directory/'ops/backup.json').read_bytes()==backup_before
+    print('PASS: PostgreSQL runtime probe verified TLS, readonly transaction, role, schema and migrations; migrator refused.',flush=True)
     print('PASS: active preflight source/dependency/migration/security/health/backup+custody gates; wrong immutable image fails; all tables/sequences and backup metadata unchanged.',flush=True)
 
 
@@ -55,6 +70,8 @@ def recovery(directory,package,keys,fingerprint,shell):
     data=json.loads(next(line.removeprefix('MIGRATION:') for line in record.splitlines() if line.startswith('MIGRATION:')))
     try:
         pending_before=fingerprint(directory)
+        database = runtime_database(directory, ('migrations_current',))
+        assert database['migrations']['pending'] == 1
         result=check(directory,expected,package,keys,mode='recovery')
         assert result['status']=='failed' and any(i['code']=='migrations_pending' for i in result['issues'])
         shell(directory,"from django.db.migrations.recorder import MigrationRecorder; assert not MigrationRecorder.Migration.objects.filter(app="+repr(data['app'])+",name="+repr(data['name'])+").exists()")
@@ -67,6 +84,8 @@ def recovery(directory,package,keys,fingerprint,shell):
     shell(directory,"from django.db.migrations.recorder import MigrationRecorder; from django.utils import timezone; MigrationRecorder.Migration.objects.create(pk="+str(future_id)+",app='core',name='9999_future',applied=timezone.now())")
     try:
         unknown_before=fingerprint(directory)
+        database = runtime_database(directory, ('migrations_current',))
+        assert database['migrations']['unknown'] == 1
         result=check(directory,expected,package,keys,mode='recovery')
         assert result['status']=='failed' and any(i['code']=='migrations_unrecognized' for i in result['issues'])
         shell(directory,"from django.db.migrations.recorder import MigrationRecorder; assert MigrationRecorder.Migration.objects.filter(pk="+str(future_id)+",app='core',name='9999_future').exists()")

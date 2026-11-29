@@ -12,6 +12,18 @@ def valid_dns_name(host):
     )
 
 
+def is_ip(host):
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
+def valid_network_host(host):
+    return valid_dns_name(host) or is_ip(host)
+
+
 def valid_session_key(value):
     return len(value) >= 50 and len(set(value)) >= 20 and not value.startswith("django-insecure-")
 

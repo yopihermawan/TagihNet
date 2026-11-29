@@ -40,7 +40,7 @@ Nomor kriteria mengikuti brief awal. Istilah **Simulasi** menunjukkan alur yang 
 
 | Bagian | Dependensi yang perlu tersedia | Bukti penutupan |
 | --- | --- | --- |
-| Infrastruktur | Server staging/produksi dan domain, sertifikat TLS publik, PostgreSQL privat dan penyimpanan secret | Pemeriksaan konfigurasi offline tersedia. Verifikasi target mencakup HSTS, isolasi jaringan, migrasi dan cutover yang direkonsiliasi |
+| Infrastruktur | Server staging/produksi dan domain, sertifikat TLS publik, PostgreSQL privat dan penyimpanan secret | Pemeriksaan konfigurasi offline dan koneksi PostgreSQL baca-saja tersedia. Verifikasi target mencakup HSTS, isolasi jaringan, migrasi dan cutover yang direkonsiliasi |
 | Pembayaran | Penyedia gateway, akun sandbox, identitas merchant dan webhook sesuai dokumentasi resmi | Tanda tangan, order dan nominal benar, replay dan kejadian tidak berurutan aman, ledger serta aktivasi cocok |
 | Jaringan | Lab MikroTik/RADIUS yang diizinkan, akses privat dan akun dengan hak minimum | Sesi sebelum/sesudah isolir dan aktivasi, polling, IPv4/IPv6 laboratorium dan rekonsiliasi antrean |
 | Pengiriman | Penyedia SMTP dan kanal pemberitahuan yang dipilih | Reset lewat STARTTLS loopback lulus. Verifikasi penyedia memerlukan akun sandbox, domain pengirim, dan pengujian kanal nyata |
