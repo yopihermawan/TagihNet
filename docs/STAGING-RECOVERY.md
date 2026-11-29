@@ -99,3 +99,13 @@ Tiga durasi berikut dihitung dari titik yang sama, tepat sebelum target baru dis
 | `service_verified_seconds` | Login MFA, akses aplikasi, data bisnis, foto, dan penahanan worker sudah diperiksa |
 
 Laporan privat terbit setelah pemeriksaan tambahan dan cleanup lulus. Job staging pada workflow `Verify TagihNet` menerbitkan ringkasan agregat. Untuk RTO produksi, ukur sejak insiden di target nyata hingga layanan kembali tersedia, termasuk pengambilan backup offsite, penyediaan image dan infrastruktur, dan pengalihan trafik. [Workflow verifikasi](https://github.com/yopihermawan/TagihNet/actions/workflows/tests.yml)
+
+## Latihan rekonsiliasi pembayaran pascabackup
+
+Latihan PostgreSQL mencatat pembayaran dan reversal fiktif pada sumber sementara setelah backup dan bukti pembanding tersedia. Verifier mengambil jumlah perubahan dari ledger sumber, menghapus database sumber uji, lalu memulihkan salinan penerima dan mengecek kesesuaian dengan bukti snapshot. Laporan `post_backup_billing` menunjukkan jumlah pembayaran dan reversal yang perlu direkonsiliasi serta selisih saldo.
+
+```bash
+.venv/bin/python scripts/postgres_lab.py run scripts/verify_network_recovery_migration.py --output data/evidence/rekonsiliasi-pascabackup-baru.json
+```
+
+Pada pemulihan operasional, cocokkan transaksi sejak snapshot dengan catatan eksternal yang berwenang. Gunakan identitas ISP, faktur, dan referensi kejadian untuk memeriksa duplikasi. Cocokkan setiap reversal dengan pembayaran asal, rekonsiliasi saldo dan antrean, lalu tinjau hasilnya sebelum melepas hold worker. Penetapan RPO produksi memerlukan pembandingan dengan penulisan terakhir yang dapat dibuktikan pada target dan sumber catatan independen.

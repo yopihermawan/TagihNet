@@ -896,3 +896,9 @@ Pengulangan lokal setelah perbaikan savepoint masih menemukan pembacaan MFA yang
 Pada 30 November 2026 sekitar pukul 00.18 WIB, tiga pemulihan dari paket penerima untuk backup terpantau lulus. Masing-masing cocok dengan bukti pada 62 tabel, 327 baris, 57 sequence, dan nol record MFA. Backup dibuat pada 29 November pukul 17.51 WIB dan berusia sekitar 6 jam 26 menit saat pengukuran.
 
 Impor SQL membutuhkan 0,489–0,638 detik dengan median 0,513 detik. Durasi lab sejak paket mulai diverifikasi hingga rekonsiliasi selesai dan database uji dibersihkan mencapai 0,691–0,888 detik dengan median 0,694 detik. Laporan privat tersimpan di `data/evidence/received-restore-timing-20261130/`. Pengukuran memakai paket yang sudah berada di host lab dan PostgreSQL yang sudah aktif. RPO dan RTO produksi menunggu pengujian pemulihan layanan pada target. [Definisi pengukuran](RECOVERY-HANDOFF.md#mengukur-usia-backup-dan-durasi-pemulihan-lab)
+
+## Selisih pembayaran pascabackup pada latihan PostgreSQL
+
+Pada 30 November 2026 WIB, sumber fiktif mencatat pembayaran Rp40.000 dan Rp15.000 setelah backup, lalu membalik pembayaran Rp15.000. Hash baris pembayaran dan reversal lama tetap cocok. Data fiktif terakhir memiliki saldo tagihan Rp110.000. Setelah sumber uji dihapus, paket yang dipulihkan cocok dengan bukti snapshot pada 61 tabel, 345 baris, dan 56 sequence, termasuk saldo tagihan Rp150.000.
+
+Laporan mencatat dua pembayaran dan satu reversal yang perlu direkonsiliasi, dengan selisih saldo bersih Rp40.000. Latihan berhenti pada pemeriksaan selisih. Seluruh database uji dibersihkan, dan laporan privat tersedia di `data/evidence/recovery-post-backup-billing-20261130.json`. [Prosedur latihan](STAGING-RECOVERY.md#latihan-rekonsiliasi-pembayaran-pascabackup)

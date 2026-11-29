@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -94,6 +95,32 @@ def exercise_retry():
     assert Invoice.objects.get(tenant=owner.membership.tenant).balance == 150000
 
 
+def exercise_post_backup_payments():
+    from django.conf import settings
+    from django.contrib.auth import get_user_model
+    from django.db import connection
+    from core.billing import record_payment, reverse_payment
+    from core.models import Invoice
+
+    if (not settings.SIMULATION or connection.vendor != "postgresql"
+            or not re.fullmatch(r"tagihnet_upgrade_[0-9a-f]{32}", connection.settings_dict["NAME"])):
+        raise ValueError("Post-backup payments require a disposable simulation database")
+    owner = get_user_model().objects.get(username="migration-owner-1")
+    tenant = owner.membership.tenant
+    invoice = Invoice.objects.get(tenant=tenant)
+    restored_balance = invoice.balance
+    first, first_created = record_payment(tenant, invoice.pk, 40000, uuid.uuid4(), owner, "Latihan pascabackup")
+    second, second_created = record_payment(tenant, invoice.pk, 15000, uuid.uuid4(), owner, "Latihan reversal")
+    assert first_created and second_created
+    reversal = reverse_payment(tenant, second.pk, "Koreksi pembayaran fiktif", owner)
+    source_balance = Invoice.objects.get(pk=invoice.pk).balance
+    net = first.amount + second.amount - reversal.payment.amount
+    assert restored_balance == 150000 and source_balance == 110000
+    assert restored_balance - source_balance == net == 40000
+    print("POST_BACKUP:" + json.dumps({"restored_balance_rupiah": restored_balance,
+                                      "source_balance_rupiah": source_balance, "balance_gap_rupiah": net}))
+
+
 @contextmanager
 def fresh_database(control, report):
     from psycopg import sql
@@ -113,10 +140,12 @@ def fresh_database(control, report):
             raise
 
 
-def manage(environ, database, *arguments):
-    subprocess.run([sys.executable, str(ROOT / "manage.py"), *arguments],
+def manage(environ, database, *arguments, capture=False):
+    result = subprocess.run([sys.executable, str(ROOT / "manage.py"), *arguments],
         cwd=ROOT, env={**environ, "TAGIHNET_DB_NAME": database},
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=60)
+        stdout=subprocess.PIPE if capture else subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        text=True, check=True, timeout=60)
+    return result.stdout
 
 
 def snapshot(config, name):
@@ -193,6 +222,23 @@ def verify(environ):
                 shutil.copytree(package, receiver / "package")
                 shutil.copytree(keys, receiver / "keys")
                 shutil.copy2(receipt, receiver / "receipt.json")
+
+                phase = "post_backup_billing"
+                output = manage(env, source, "shell", "-c",
+                                "from scripts.verify_network_recovery_migration import exercise_post_backup_payments; "
+                                "exercise_post_backup_payments()", capture=True)
+                billing_gap = json.loads(next(line.removeprefix("POST_BACKUP:") for line in output.splitlines()
+                                              if line.startswith("POST_BACKUP:")))
+                latest = snapshot(config, source)
+                for field, table, expected in (("payments_missing", "core_payment", 2),
+                                               ("reversals_missing", "core_paymentreversal", 1)):
+                    original = before["tables"][table]["rows"]
+                    committed = latest["tables"][table]["rows"]
+                    assert all(committed.get(pk) == digest for pk, digest in original.items())
+                    billing_gap[field] = len(committed.keys() - original.keys())
+                    assert billing_gap[field] == expected
+
+                phase = "received_restore_after_source_loss"
                 source_database.close()
                 assert control.execute("SELECT 1 FROM pg_database WHERE datname=%s", [source]).fetchone() is None
                 received = verify_received(receiver / "package", receiver / "keys", receiver / "receipt.json",
@@ -224,6 +270,7 @@ def verify(environ):
                     migration_metadata={table: len(ids) for table, ids in additions.items()},
                     repeat_migration_unchanged=True, retry_replay_passed=True, legacy_archive_restored=True,
                     received_package_verified_after_source_removal=True, received_restore_timing_verified=True,
+                    post_backup_billing=billing_gap,
                     historical_restore_mfa_records=historical["counts"]["mfa_records"],
                     historical_restore_wrong_mfa_refused=True)
                 phase = "cleanup"
