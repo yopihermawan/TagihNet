@@ -38,7 +38,7 @@ Jalankan pemeriksaan pada hostname publik setelah listener HTTPS tersedia.
 .venv/bin/python scripts/check_https_runtime.py --hostname "$TAGIHNET_PUBLIC_HOST"
 ```
 
-Perintah memeriksa sertifikat dengan verifikasi hostname dan TLS minimal 1.2. Dua permintaan GET menuju `/health/` dan `/login/`. Pemeriksaan login anonim mencakup form CSRF, cookie Secure dengan SameSite, cache `no-store`, CSP, dan header keamanan. Profil bawaan `production` mengharapkan status health `integrations-disabled` dari konfigurasi aplikasi saat ini serta HSTS minimal satu tahun dengan `includeSubDomains`.
+Koneksi pemeriksaan memakai TLS 1.2 atau lebih baru dan memverifikasi hostname sertifikat. Dua permintaan GET menuju `/health/` dan `/login/`. Pemeriksaan login anonim mencakup form CSRF, cookie Secure dengan SameSite, cache `no-store`, CSP, dan header keamanan. Profil bawaan `production` mengharapkan status health `integrations-disabled` dari konfigurasi aplikasi saat ini serta HSTS minimal satu tahun dengan `includeSubDomains`.
 
 Untuk Compose lokal gunakan `--profile staging`, hostname `localhost`, port proyek melalui `--port`, dan `--ca-file` yang menunjuk ke `secrets/ca.crt` proyek. Profil ini mengharapkan status health `simulation` dan HSTS minimal 3.600 detik tanpa cakupan subdomain. Keluaran JSON mencatat versi TLS serta kode pemeriksaan. Exit 0 berarti seluruh pemeriksaan HTTPS lulus, sedangkan exit 1 menunjukkan pemeriksaan yang gagal.
 

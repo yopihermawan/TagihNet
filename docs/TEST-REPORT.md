@@ -824,3 +824,13 @@ Pada 29 November 2026 WIB, kode kandidat `a1ccaad` dijalankan dari memori pada w
 Tiga tes baru mencakup penolakan SQLite, koneksi PostgreSQL tanpa verifikasi hostname, transaksi yang sudah terbuka, dan pesan kegagalan driver yang disanitasi. Suite SQLite lokal lulus 946 tes dengan satu tes penguncian PostgreSQL dilewati. Pemeriksaan Django dan migrasi bersih.
 
 Job Compose pada GitHub memverifikasi role runtime, menolak role migrator, dan mendeteksi satu migrasi tertunda serta satu record tidak dikenal pada skenario terpisah. Sidik seluruh tabel dan sequence fixture cocok sebelum dan sesudah pemeriksaan. [Job staging](https://github.com/yopihermawan/TagihNet/actions/runs/46249981745/job/141305801357)
+
+## Pemeriksaan HTTPS health dan login
+
+Pada 29 November 2026 WIB, CLI pada commit `c3d4b8f` lulus pada staging aktif dan clone pemulihan dengan TLS 1.3. Keduanya memakai CA privat proyek. Trust store sistem menolak sertifikat staging. Profil produksi juga menolak status simulasi dan kebijakan HSTS staging pada kedua target.
+
+Gunicorn loopback dengan `DEBUG=0`, `SIMULATION=0`, dan SQLite sementara lulus pemeriksaan profil produksi. Alur memverifikasi health, form login anonim, CSP, HSTS satu tahun, cache `no-store`, dan cookie CSRF Secure. Bukti lokal tersimpan di `data/evidence/https-runtime-20261129.json`. [Cara menjalankan pemeriksaan](RELEASE-RUNBOOK.md#verifikasi-https-target)
+
+Lima tes baru mencakup urutan dan batas permintaan, mode health, kebijakan HSTS/CSP, cookie, kegagalan trust, dan validasi target. Suite SQLite lokal lulus 951 tes dengan satu tes penguncian PostgreSQL dilewati. Pemeriksaan Django dan migrasi bersih.
+
+Job Compose di GitHub lulus pemeriksaan HTTPS pada staging sementara dan membuktikan CA privat ditolak saat memakai trust store sistem. [Job staging](https://github.com/yopihermawan/TagihNet/actions/runs/46251175355/job/141309518836)
