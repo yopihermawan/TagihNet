@@ -842,3 +842,9 @@ Pada 29 November 2026 WIB, kandidat dari commit `c56d386` lulus verifikasi depen
 Staging utama memakai image `sha256:f9ddf884072a4093463695f13802fdda34bb00ca2766969842b29323cdac4919` setelah migrator, web, dan worker diganti satu per satu. PostgreSQL, volume, dan riwayat migrasi terverifikasi. Perintah PostgreSQL pada image aktif lulus dengan 33 migrasi terpasang. Probe HTTPS lulus pada TLS 1.3, dan halaman login serta aset CSS menerima HTTP 200. Image sebelumnya `sha256:bd9cc62300370ef3adf2529900e9de67e07c120ca7b43f8661405a35ccef2c94` tersedia untuk rollback skema yang sama.
 
 Clone pemulihan sehat dengan worker tertahan. Watcher staging aktif kembali, dan pembacaan akhir menunjukkan sekitar 1.121 MiB tersedia pada Docker VFS. Estimasi image untuk uji beban Compose lengkap mencapai 1.732 MiB. Bukti privat tersedia di `data/evidence/staging-runtime-rollout-20261129.json`.
+
+## Latihan rollback di runner GitHub
+
+Pada 29 November 2026 WIB, latihan dengan image yang dipin dari commit `542333d` lulus. Fixture memakai data bisnis yang sama dengan latihan pemulihan. Startup kandidat gagal terdeteksi dengan kode 37. Rollback memulihkan HTTPS dan sesi target, menjaga data, sequence, serta riwayat migrasi, dan mempertahankan worker tertahan. Cleanup lulus. Bukti privat tersedia di `data/evidence/staging-rollout-github-20261129.json`. [Hasil latihan](https://github.com/yopihermawan/TagihNet/actions/runs/46259160018)
+
+Ke-17 tes lokal latihan rollback lulus. CI reguler lulus untuk backend, PostgreSQL, browser, dan pemulihan staging pada commit yang sama. [Hasil CI](https://github.com/yopihermawan/TagihNet/actions/runs/46259159996)

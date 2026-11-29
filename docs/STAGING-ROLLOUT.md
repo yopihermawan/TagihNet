@@ -36,6 +36,12 @@ Cleanup mencoba seluruh stack sementara meski ada yang gagal. Turunan hanya diha
 
 Workflow `.github/workflows/staging-rollout.yml` berjalan untuk perubahan pada workflow, alat pemulihan, atau build staging di `main` dan menerima `workflow_dispatch`. Runner membangun image dari commit yang diuji dan meneruskan ID lengkapnya ke verifier. Anotasi mencatat hasil, tahap yang gagal jika ada, serta status cleanup. Laporan agregat tersimpan tujuh hari. [Bukti run lokal](TEST-REPORT.md#checkpoint-latihan-rollback-image--15-november-2026-utc)
 
+## Hasil di runner GitHub
+
+Pada 29 November 2026 WIB, run untuk commit `542333d` lulus dalam 2 menit 28 detik, termasuk build dan cleanup. Kandidat normal melayani HTTPS. Kandidat gagal terdeteksi dengan exit code 37. Rollback mempertahankan data, sequence, riwayat migrasi, sesi login target, dan status worker tertahan. [Hasil GitHub Actions](https://github.com/yopihermawan/TagihNet/actions/runs/46259160018)
+
+## Hasil lokal sebelumnya
+
 Run akhir instance ini lulus seluruh gate dan cleanup; ringkasan aman ada di [evidence/staging-rollout-20261115.json](evidence/staging-rollout-20261115.json), termasuk hash laporan privat/verifier dan hasil pemeriksaan staging yang dipertahankan. Seluruh588 tes SQLite dan588 PostgreSQL lulus, termasuk15 tes baru untuk timeout/hold/ownership/cleanup/privacy. Runtime aplikasi tetap image yang sudah diverifikasi; kedua image turunan hanya hidup selama latihan.
 
 Schema/data antarversi, perubahan setelah snapshot, traffic cutover, tulisan serentak, target host lain, offsite custody, soak/failover dan integrasi nyata masih memerlukan pengujian sendiri. Jangan memakai latihan ini sebagai prosedur rollback otomatis pada data produksi.
