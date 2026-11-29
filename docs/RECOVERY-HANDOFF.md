@@ -84,6 +84,16 @@ Bukti privat `0600` memuat ID paket, hash arsip, hash gabungan isi tabel, kolom,
 
 Verifier memeriksa HMAC dan kecocokan paket sebelum restore. Database lab baru harus cocok dengan bukti, termasuk dekripsi record MFA yang tersedia. Setelah pemeriksaan, database uji dibersihkan. Keberhasilan membuktikan verifikasi dari berkas penerima dengan PostgreSQL lab. Penerapan offsite memerlukan media dan akses kustodi independen yang disetujui organisasi.
 
+### Uji restore arsip historis
+
+Untuk arsip lama tanpa bukti pembanding sumber, uji paket dan kunci di lab PostgreSQL loopback terpisah. Buat salinan uji dari arsip dan kunci historis yang tersedia dengan prosedur [membuat salinan](#membuat-salinan).
+
+```bash
+.venv/bin/python scripts/verify_received_restore.py --package-dir "$HISTORICAL_PACKAGE_DIR" --keys-dir "$HISTORICAL_KEYS_DIR" --drill-only --output data/evidence/restore-historis-baru.json
+```
+
+Hasil `historical_postgresql_restore` mencatat jumlah tabel, baris, sequence, dan record MFA dari restore. Kunci MFA diuji terhadap setiap record yang tersedia. Nilai `mfa_records` nol berarti arsip tidak memuat ciphertext MFA untuk diuji. Database uji dibersihkan sebelum laporan terbit. Mode `--receipt` tetap digunakan untuk membandingkan hasil dengan bukti sumber. Setelah uji historis lulus, verifikasi kecocokan ciphertext dan kunci pada pasangan lokal yang disimpan, lalu perbarui inventaris.
+
 ## Memulihkan pada target baru
 
 Siapkan kode/dependency/image yang sesuai, direktori baru dan port loopback kosong. Baca panduan recovery sebelum tindakan berikut:

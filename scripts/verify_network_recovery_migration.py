@@ -11,6 +11,8 @@ from contextlib import ExitStack, contextmanager
 from datetime import date
 from pathlib import Path
 
+from cryptography.fernet import Fernet, InvalidToken
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
@@ -196,12 +198,32 @@ def verify(environ):
                 received = verify_received(receiver / "package", receiver / "keys", receiver / "receipt.json",
                                            environ=env)
                 assert received["status"] == "passed" and received["disposable_database_removed"]
+
+                phase = "historical_restore"
+                historical = verify_received(receiver / "package", receiver / "keys", None, environ=env)
+                assert historical["scope"] == "historical_postgresql_restore"
+                assert historical["counts"] == received["counts"] and historical["counts"]["mfa_records"] == 2
+                assert historical["disposable_database_removed"]
+                wrong_mfa = root / "wrong-mfa.key"
+                with atomic_output(wrong_mfa) as stream:
+                    stream.write(Fernet.generate_key())
+                wrong_package, wrong_keys = root / "wrong-package", root / "wrong-keys"
+                export_package(archive, key_file, wrong_mfa, wrong_package, wrong_keys)
+                try:
+                    verify_received(wrong_package, wrong_keys, None, environ=env)
+                except InvalidToken:
+                    pass
+                else:
+                    raise AssertionError("Historical restore accepted an incompatible MFA key")
+
                 report.update(tables_preserved=len(before["tables"]),
                     rows_preserved=sum(len(table["rows"]) for table in before["tables"].values()),
                     sequences_verified=len(before["sequences"]), new_tables=1,
                     migration_metadata={table: len(ids) for table, ids in additions.items()},
                     repeat_migration_unchanged=True, retry_replay_passed=True, legacy_archive_restored=True,
-                    received_package_verified_after_source_removal=True)
+                    received_package_verified_after_source_removal=True,
+                    historical_restore_mfa_records=historical["counts"]["mfa_records"],
+                    historical_restore_wrong_mfa_refused=True)
                 phase = "cleanup"
         report["status"] = "passed"
     except Exception as error:

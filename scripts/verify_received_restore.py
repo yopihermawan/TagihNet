@@ -1,4 +1,4 @@
-"""Restore a received recovery package in a disposable lab and verify its authenticated comparison."""
+"""Restore a recovery package in a disposable lab, optionally comparing an authenticated receipt."""
 import argparse
 import json
 import os
@@ -10,17 +10,22 @@ sys.path.insert(0, str(ROOT))
 
 from core.backup_archive import atomic_output
 from scripts.recovery_package import materials
-from scripts.recovery_receipt import read_receipt, verify_snapshot
+from scripts.recovery_receipt import read_receipt, snapshot_fields, verify_snapshot
 from scripts.verify_monitored_restore import frozen_archive, restore_snapshot
 
 
 def verify_received(package, keys, receipt, *, environ=None):
     material = materials(package, keys)
-    receipt_data = read_receipt(receipt, material)
+    receipt_data = read_receipt(receipt, material) if receipt is not None else None
     with frozen_archive(Path(package) / "archive.tnbk", material) as frozen:
         snapshot, duration, mfa_count = restore_snapshot(frozen, material, environ=environ)
-    counts = verify_snapshot(receipt_data, snapshot, mfa_count)
-    return {"status": "passed", "scope": "received_postgresql_restore", "package_id": receipt_data["package_id"],
+    if receipt_data is None:
+        scope = "historical_postgresql_restore"
+        counts = snapshot_fields(snapshot, mfa_count)["counts"]
+    else:
+        scope = "received_postgresql_restore"
+        counts = verify_snapshot(receipt_data, snapshot, mfa_count)
+    return {"status": "passed", "scope": scope, "package_id": material.metadata["package_id"],
             "counts": counts, "restore_seconds": round(duration, 3), "disposable_database_removed": True,
             "production_ready": False}
 
@@ -29,7 +34,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--package-dir", type=Path, required=True)
     parser.add_argument("--keys-dir", type=Path, required=True)
-    parser.add_argument("--receipt", type=Path, required=True)
+    evidence = parser.add_mutually_exclusive_group(required=True)
+    evidence.add_argument("--receipt", type=Path, help="Bandingkan dengan bukti sumber yang terautentikasi.")
+    evidence.add_argument("--drill-only", action="store_true", help="Uji restore arsip historis tanpa bukti sumber.")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     try:

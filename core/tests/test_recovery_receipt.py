@@ -55,3 +55,33 @@ class RecoveryReceiptTests(SimpleTestCase):
             verify_received_restore.verify_received(self.root / "package", self.root / "keys", self.receipt)
         archive.assert_not_called()
         restore.assert_not_called()
+
+    def test_historical_restore_reports_only_counts_and_identifies_its_scope(self):
+        package, keys = self.root / "package", self.root / "keys"
+        restored_archive = self.root / "frozen.tnbk"
+        with (patch.object(verify_received_restore, "materials", return_value=self.material),
+              patch.object(verify_received_restore, "read_receipt") as read,
+              patch.object(verify_received_restore, "frozen_archive") as freeze,
+              patch.object(verify_received_restore, "restore_snapshot", return_value=(self.snapshot, 1.234, 2)) as restore):
+            freeze.return_value.__enter__.return_value = restored_archive
+            result = verify_received_restore.verify_received(package, keys, None)
+        read.assert_not_called()
+        freeze.assert_called_once_with(package / "archive.tnbk", self.material)
+        restore.assert_called_once_with(restored_archive, self.material, environ=None)
+        self.assertEqual(result, {
+            "status": "passed", "scope": "historical_postgresql_restore", "package_id": "a" * 32,
+            "counts": {"tables": 1, "rows": 1, "sequences": 1, "mfa_records": 2}, "restore_seconds": 1.234,
+            "disposable_database_removed": True, "production_ready": False,
+        })
+
+    def test_cli_requires_one_explicit_restore_mode(self):
+        output = self.root / "report.json"
+        base = ["verify_received_restore.py", "--package-dir", "package", "--keys-dir", "keys", "--output", str(output)]
+        for options in ([], ["--receipt", str(self.receipt), "--drill-only"]):
+            with (self.subTest(options=options), patch("sys.argv", base + options), patch("sys.stderr"),
+                  patch.object(verify_received_restore, "verify_received") as verify,
+                  self.assertRaises(SystemExit) as error):
+                verify_received_restore.main()
+            self.assertEqual(error.exception.code, 2)
+            verify.assert_not_called()
+            self.assertFalse(output.exists())
