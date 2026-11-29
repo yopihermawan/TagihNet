@@ -26,7 +26,7 @@ Setelah PostgreSQL tersedia, jalankan perintah dari lingkungan aplikasi dengan k
 .venv/bin/python manage.py check_postgres_runtime
 ```
 
-Perintah memerlukan koneksi jaringan PostgreSQL dengan `verify-full`. Transaksi memakai `REPEATABLE READ`, `READ ONLY`, serta batas statement dan lock lima detik. Pemeriksaan memastikan TLS aktif, identitas role cocok, role bebas dari hak administratif yang diperiksa, serta pembuatan objek skema dan kepemilikan tabel bisnis berada di luar role runtime. Perintah memeriksa hak `SELECT` tabel yang dikelola Django dan menyandingkan riwayat migrasi dengan checkout. Verifikasi operasi tulis dilakukan melalui tes penerimaan di target uji.
+Perintah memerlukan koneksi jaringan PostgreSQL dengan `verify-full`. Transaksi memakai `REPEATABLE READ`, `READ ONLY`, serta batas statement dan lock lima detik. Pemeriksaan memastikan TLS aktif, identitas role cocok, role bebas dari hak administratif yang diperiksa, dan hak `CREATE` pada database serta skema aktif ditolak. Pemeriksaan tabel Django mencakup hak `SELECT` dan pemisahan kepemilikan dari role runtime. Riwayat migrasi disandingkan dengan checkout. Verifikasi operasi tulis dilakukan melalui tes penerimaan di target uji.
 
 Keluaran JSON mencatat status, kode gagal, dan jumlah migrasi. Exit 0 mensyaratkan seluruh pemeriksaan lulus. Exit 1 menunjukkan konfigurasi, koneksi, privilege, atau migrasi perlu diperiksa.
 

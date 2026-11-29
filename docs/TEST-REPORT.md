@@ -816,3 +816,11 @@ Alamat yang tidak terdaftar tidak mengirim email. Sertifikat tak tepercaya, peno
 Pada 29 November 2026 WIB, CLI pada commit `cdd07bf` menerima konfigurasi fiktif lengkap dan menolak konfigurasi pengembangan. Empat tes mencakup profil yang salah, bentuk host, Secure cookies, kunci, PostgreSQL verify-full, CA rusak atau hilang, port SMTP, autentikasi, dan alamat pengirim. Tes CLI memeriksa kode keluar serta keluaran tanpa nilai atau jalur sensitif. Bukti lokal tersimpan di `data/evidence/deployment-config-20261129.json`. [Cara menjalankan pemeriksaan](RELEASE-RUNBOOK.md#pemeriksaan-konfigurasi-target-produksi)
 
 Suite SQLite lokal lulus 943 tes dengan satu tes khusus PostgreSQL dilewati. Pemeriksaan Django, migrasi, dan STARTTLS loopback juga lulus. CI pada commit yang sama lulus untuk backend, PostgreSQL, browser, dan pemulihan staging. [Hasil CI](https://github.com/yopihermawan/TagihNet/actions/runs/46179028517)
+
+## Pemeriksaan role dan skema PostgreSQL
+
+Pada 29 November 2026 WIB, kode kandidat `a1ccaad` dijalankan dari memori pada web staging aktif dan clone pemulihan. Kedua koneksi memakai `verify-full` dan transaksi baca-saja. Pemeriksaan role, kepemilikan database dan tabel, hak `CREATE` dan `SELECT`, serta riwayat migrasi lulus. Masing-masing melaporkan 33 migrasi terpasang, nol tertunda, dan nol tidak dikenal. Kedua layanan lolos pemeriksaan kesehatan. Bukti lokal tersedia di `data/evidence/postgres-runtime-20261129.json`. [Cara menjalankan pemeriksaan](RELEASE-RUNBOOK.md#verifikasi-koneksi-postgresql-target)
+
+Tiga tes baru mencakup penolakan SQLite, koneksi PostgreSQL tanpa verifikasi hostname, transaksi yang sudah terbuka, dan pesan kegagalan driver yang disanitasi. Suite SQLite lokal lulus 946 tes dengan satu tes penguncian PostgreSQL dilewati. Pemeriksaan Django dan migrasi bersih.
+
+Job Compose pada GitHub memverifikasi role runtime, menolak role migrator, dan mendeteksi satu migrasi tertunda serta satu record tidak dikenal pada skenario terpisah. Sidik seluruh tabel dan sequence fixture cocok sebelum dan sesudah pemeriksaan. [Job staging](https://github.com/yopihermawan/TagihNet/actions/runs/46249981745/job/141305801357)
