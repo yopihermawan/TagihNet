@@ -81,3 +81,21 @@ CI staging kini menjalankan verifier gabungan; hasil remote belum dikonfirmasi. 
 Checkpoint operasi berikutnya menyediakan watcher lokal dan backup berkala opt-in; panduan [STAGING-OPERATIONS](STAGING-OPERATIONS.md). Ini tidak mengubah batas restore/recovery hold atau menambahkan offsite/systemd/retensi.
 
 Checkpoint paket pemulihan menambah export/verify offline/restore dari salinan paket dan custody key terpisah. Verifier kini memulihkan ulang setelah sumber fiktif/volume/arsip/key asal dihapus, dengan full table/sequence/auth/photo checks dan worker hold. Source pengguna dipertahankan. Lihat [RECOVERY-HANDOFF](RECOVERY-HANDOFF.md); ini belum offsite/host terpisah.
+
+## Pengukuran pemulihan layanan di staging
+
+Pada host uji yang sudah memiliki image staging dan ruang Docker yang cukup, jalankan latihan dengan direktori sementara dan data fiktif.
+
+```bash
+.venv/bin/python scripts/verify_staging_backup.py --output data/evidence/staging-service-recovery-baru.json
+```
+
+Tiga durasi berikut dihitung dari titik yang sama, tepat sebelum target baru disiapkan. Pada saat itu, sumber uji sudah dihapus dan salinan paket serta kunci sudah tersedia. Pengukuran memakai jam monotonik.
+
+| Kolom | Titik akhir |
+| --- | --- |
+| `database_restored_seconds` | Target disiapkan, paket diautentikasi, SQL dipulihkan, dan kunci MFA diperiksa |
+| `https_ready_seconds` | Tabel dan sequence cocok dengan sumber, lalu health check HTTPS lulus dengan CA target |
+| `service_verified_seconds` | Login MFA, akses aplikasi, data bisnis, foto, dan penahanan worker sudah diperiksa |
+
+Laporan privat terbit setelah pemeriksaan tambahan dan cleanup lulus. Job staging pada workflow `Verify TagihNet` menerbitkan ringkasan agregat. Untuk RTO produksi, ukur sejak insiden di target nyata hingga layanan kembali tersedia, termasuk pengambilan backup offsite, penyediaan image dan infrastruktur, dan pengalihan trafik. [Workflow verifikasi](https://github.com/yopihermawan/TagihNet/actions/workflows/tests.yml)

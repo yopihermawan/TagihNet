@@ -1,9 +1,11 @@
 """Full HTTPS staging recovery drill with ledger, MFA, photos and pending work; no user data."""
+import argparse
 import copy
 import http.cookiejar
 import io
 import hashlib
 import json
+import os
 import shutil
 import socket
 import ssl
@@ -11,6 +13,7 @@ import subprocess
 import tempfile
 import sys
 from pathlib import Path
+from time import monotonic
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import HTTPSHandler, HTTPCookieProcessor, Request, build_opener
@@ -18,7 +21,7 @@ from urllib.request import HTTPSHandler, HTTPCookieProcessor, Request, build_ope
 import pyotp
 from cryptography.fernet import Fernet
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
-from core.backup_archive import ArchiveError, encrypt_stream, generate_key, read_key, verify_archive
+from core.backup_archive import ArchiveError, atomic_output, encrypt_stream, generate_key, read_key, verify_archive
 from staging_lab import compose, manifest, prepare, up
 from scripts.staging_backup import EMPTY_SQL, backup, restore, query, database_container
 from verify_staging import TestIdentity,verify
@@ -231,14 +234,14 @@ def drill(root):
         assert str(source) not in json.dumps(metadata) and identity.totp_secret not in json.dumps(metadata)
         received=root/'received-copy';received_keys=root/'received-key-custody'
         shutil.copytree(package,received);shutil.copytree(custody,received_keys)
-        portable=fresh('portable-restored')
+        rejected=fresh('portable-rejected')
         # Mismatched original MFA custody is refused before the fresh target changes.
         mfa_copy=(received_keys/'mfa.key').read_bytes()
         (received_keys/'mfa.key').write_bytes(Fernet.generate_key())
-        try:restore_package(received,received_keys,portable)
+        try:restore_package(received,received_keys,rejected)
         except ArchiveError:pass
         else:raise AssertionError('Mismatched package MFA custody accepted')
-        assert not manifest(portable)['initialized']
+        assert not manifest(rejected)['initialized']
         (received_keys/'mfa.key').write_bytes(mfa_copy)
         original_session=hashlib.sha256((source/'secrets/session-key').read_bytes()).hexdigest()
         # Only the source created by fresh() in THIS temporary drill is destroyed.
@@ -248,19 +251,46 @@ def drill(root):
         archive.unlink();keyfile.unlink();shutil.rmtree(package);shutil.rmtree(custody)
         del key,first,mfa_copy
         assert not source.exists() and not archive.exists() and not keyfile.exists()
+        began = monotonic()
+        portable = fresh('portable-restored')
         assert verify_package(received,received_keys)==metadata
         restore_package(received,received_keys,portable)
+        database_restored = monotonic() - began
         assert fingerprint(portable)==before
         assert hashlib.sha256((portable/'secrets/session-key').read_bytes()).hexdigest()!=original_session
         assert manifest(portable)['recovery_pending']
-        up(portable,capture=True);verify_recovery(portable)
+        up(portable, capture=True)
+        https_ready = monotonic() - began
+        verify_recovery(portable)
         verify_restored_access(portable,identity)
+        service_verified = monotonic() - began
         preflight_recovery(portable,received,received_keys,fingerprint,shell)
         print('PASS: transported package and separate keys restore all tables/sequences/ledger/MFA/photo after original source directory/DB volume/archive/keys are gone; HTTPS auth works and workers remain held.',flush=True)
+        table_counts = [value[0] for name, value in before.items() if not name.startswith('sequence:')]
+        return {'status': 'passed', 'scope': 'staging_simulated_source_loss', 'workers_held': True,
+                'counts': {'tables': len(table_counts), 'rows': sum(table_counts),
+                           'sequences': len(before) - len(table_counts)},
+                'timing': {'database_restored_seconds': round(database_restored, 3),
+                           'https_ready_seconds': round(https_ready, 3),
+                           'service_verified_seconds': round(service_verified, 3)}}
     finally:
         for directory in reversed(stacks):compose(directory,'down','--volumes','--remove-orphans',capture=True)
 
 
-if __name__=='__main__':
-    with tempfile.TemporaryDirectory(prefix='tagihnet-staging-recovery-check-') as directory:drill(Path(directory))
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--output', type=Path, help='Simpan laporan agregat ke file privat baru.')
+    args = parser.parse_args()
+    if args.output is not None and os.path.lexists(args.output):
+        parser.error('Gunakan jalur laporan yang belum tersedia.')
+    with tempfile.TemporaryDirectory(prefix='tagihnet-staging-recovery-check-') as directory:
+        report = drill(Path(directory))
+    if args.output is not None:
+        report['cleanup'] = 'passed'
+        with atomic_output(args.output) as stream:
+            stream.write((json.dumps(report, sort_keys=True, indent=2) + '\n').encode())
     print('PASS: all disposable recovery stacks cleaned; persistent user staging/demo preserved.')
+
+
+if __name__=='__main__':
+    main()
