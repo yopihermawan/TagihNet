@@ -22,7 +22,7 @@ from core.backup_database import pg_config, postgres_backup, postgres_restore
 from scripts.document_issuer_pg import check_metadata, compare_snapshots, snapshot_connection
 from scripts.recovery_package import export_package, materials
 from scripts.recovery_receipt import write_receipt
-from scripts.verify_monitored_restore import RestoreCleanupError, connect, database_snapshot
+from scripts.verify_monitored_restore import RestoreCleanupError, connect, database_snapshot, frozen_archive
 from scripts.verify_received_restore import verify_received
 
 LEGACY = "0017_isolation_scheduler"
@@ -95,7 +95,7 @@ def exercise_retry():
     assert Invoice.objects.get(tenant=owner.membership.tenant).balance == 150000
 
 
-def exercise_post_backup_payments():
+def exercise_post_backup_payments(first_key, second_key):
     from django.conf import settings
     from django.contrib.auth import get_user_model
     from django.db import connection
@@ -108,17 +108,15 @@ def exercise_post_backup_payments():
     owner = get_user_model().objects.get(username="migration-owner-1")
     tenant = owner.membership.tenant
     invoice = Invoice.objects.get(tenant=tenant)
-    restored_balance = invoice.balance
-    first, first_created = record_payment(tenant, invoice.pk, 40000, uuid.uuid4(), owner, "Latihan pascabackup")
-    second, second_created = record_payment(tenant, invoice.pk, 15000, uuid.uuid4(), owner, "Latihan reversal")
-    assert first_created and second_created
+    starting_balance = invoice.balance
+    first, first_created = record_payment(tenant, invoice.pk, 40000, uuid.UUID(first_key), owner, "Latihan pascabackup")
+    second, second_created = record_payment(tenant, invoice.pk, 15000, uuid.UUID(second_key), owner, "Latihan reversal")
     reversal = reverse_payment(tenant, second.pk, "Koreksi pembayaran fiktif", owner)
-    source_balance = Invoice.objects.get(pk=invoice.pk).balance
-    net = first.amount + second.amount - reversal.payment.amount
-    assert restored_balance == 150000 and source_balance == 110000
-    assert restored_balance - source_balance == net == 40000
-    print("POST_BACKUP:" + json.dumps({"restored_balance_rupiah": restored_balance,
-                                      "source_balance_rupiah": source_balance, "balance_gap_rupiah": net}))
+    assert str(first.event_key) == first_key and str(second.event_key) == second_key
+    assert reversal.payment_id == second.pk
+    print("POST_BACKUP:" + json.dumps({"starting_balance": starting_balance,
+                                      "ending_balance": Invoice.objects.get(pk=invoice.pk).balance,
+                                      "payments_created": int(first_created) + int(second_created)}))
 
 
 @contextmanager
@@ -146,6 +144,26 @@ def manage(environ, database, *arguments, capture=False):
         stdout=subprocess.PIPE if capture else subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         text=True, check=True, timeout=60)
     return result.stdout
+
+
+def apply_billing_fixture(environ, database, event_keys):
+    first_key, second_key = map(str, event_keys)
+    output = manage(environ, database, "shell", "-c",
+                    "from scripts.verify_network_recovery_migration import exercise_post_backup_payments; "
+                    f"exercise_post_backup_payments({first_key!r}, {second_key!r})", capture=True)
+    return json.loads(next(line.removeprefix("POST_BACKUP:") for line in output.splitlines()
+                           if line.startswith("POST_BACKUP:")))
+
+
+def billing_additions(before, after):
+    counts = {}
+    for kind, table in (("payments", "core_payment"), ("reversals", "core_paymentreversal"),
+                        ("audit_events", "core_auditevent"), ("network_jobs", "core_networkjob")):
+        original = before["tables"][table]["rows"]
+        committed = after["tables"][table]["rows"]
+        assert all(committed.get(pk) == digest for pk, digest in original.items())
+        counts[kind] = len(committed.keys() - original.keys())
+    return counts
 
 
 def snapshot(config, name):
@@ -224,19 +242,16 @@ def verify(environ):
                 shutil.copy2(receipt, receiver / "receipt.json")
 
                 phase = "post_backup_billing"
-                output = manage(env, source, "shell", "-c",
-                                "from scripts.verify_network_recovery_migration import exercise_post_backup_payments; "
-                                "exercise_post_backup_payments()", capture=True)
-                billing_gap = json.loads(next(line.removeprefix("POST_BACKUP:") for line in output.splitlines()
-                                              if line.startswith("POST_BACKUP:")))
-                latest = snapshot(config, source)
-                for field, table, expected in (("payments_missing", "core_payment", 2),
-                                               ("reversals_missing", "core_paymentreversal", 1)):
-                    original = before["tables"][table]["rows"]
-                    committed = latest["tables"][table]["rows"]
-                    assert all(committed.get(pk) == digest for pk, digest in original.items())
-                    billing_gap[field] = len(committed.keys() - original.keys())
-                    assert billing_gap[field] == expected
+                event_keys = (uuid.uuid4(), uuid.uuid4())
+                source_billing = apply_billing_fixture(env, source, event_keys)
+                assert source_billing == {"starting_balance": 150000, "ending_balance": 110000, "payments_created": 2}
+                expected_billing = billing_additions(before, snapshot(config, source))
+                assert expected_billing == {"payments": 2, "reversals": 1, "audit_events": 3, "network_jobs": 3}
+                billing_gap = {"restored_balance_rupiah": source_billing["starting_balance"],
+                               "source_balance_rupiah": source_billing["ending_balance"],
+                               "balance_gap_rupiah": source_billing["starting_balance"] - source_billing["ending_balance"],
+                               "payments_missing": expected_billing["payments"],
+                               "reversals_missing": expected_billing["reversals"]}
 
                 phase = "received_restore_after_source_loss"
                 source_database.close()
@@ -246,6 +261,20 @@ def verify(environ):
                 assert received["status"] == "passed" and received["disposable_database_removed"]
                 assert received["timing"]["archive_created_at"] == archive_header["created_at"]
                 assert received["timing"]["lab_drill_seconds"] >= received["restore_seconds"] >= 0
+
+                phase = "post_backup_billing_replay"
+                replay_target = databases.enter_context(fresh_database(control, report))
+                material = materials(receiver / "package", receiver / "keys")
+                with frozen_archive(receiver / "package" / "archive.tnbk", material) as (frozen, _):
+                    postgres_restore(frozen, replay_target, material.key, env)
+                assert snapshot(config, replay_target) == before
+                applied = apply_billing_fixture(env, replay_target, event_keys)
+                assert applied == source_billing
+                after_replay = snapshot(config, replay_target)
+                assert billing_additions(before, after_replay) == expected_billing
+                duplicate = apply_billing_fixture(env, replay_target, event_keys)
+                assert duplicate == {"starting_balance": 110000, "ending_balance": 110000, "payments_created": 0}
+                assert snapshot(config, replay_target) == after_replay
 
                 phase = "historical_restore"
                 historical = verify_received(receiver / "package", receiver / "keys", None, environ=env)
@@ -271,6 +300,8 @@ def verify(environ):
                     repeat_migration_unchanged=True, retry_replay_passed=True, legacy_archive_restored=True,
                     received_package_verified_after_source_removal=True, received_restore_timing_verified=True,
                     post_backup_billing=billing_gap,
+                    post_backup_replay={"balance_rupiah": applied["ending_balance"], "additions": expected_billing,
+                                        "repeat_unchanged": True},
                     historical_restore_mfa_records=historical["counts"]["mfa_records"],
                     historical_restore_wrong_mfa_refused=True)
                 phase = "cleanup"

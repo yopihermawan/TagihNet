@@ -122,10 +122,16 @@ jobs:
                   details += (f" Historical restore decrypted {report['historical_restore_mfa_records']} fixture MFA records"
                               " and rejected an incompatible MFA key.")
               if gap := report.get('post_backup_billing'):
-                  details += (f" Reconciliation required for {gap['payments_missing']} payments and "
-                              f"{gap['reversals_missing']} reversals committed after the snapshot. "
+                  details += (f" Post-snapshot reconciliation found {gap['payments_missing']} payment entries and "
+                              f"{gap['reversals_missing']} reversal entries. "
                               f"Restored balance IDR {gap['restored_balance_rupiah']}, last source balance "
                               f"IDR {gap['source_balance_rupiah']}, difference IDR {gap['balance_gap_rupiah']}.")
+              if replay := report.get('post_backup_replay'):
+                  counts = replay['additions']
+                  details += (f" Reapplication matched balance IDR {replay['balance_rupiah']} with "
+                              f"{counts['payments']} payment entries, {counts['reversals']} reversal entries, "
+                              f"{counts['audit_events']} audits and {counts['network_jobs']} queued jobs. "
+                              "Repeating the same events preserved all table hashes and sequences.")
           else:
               details += f" Phase: {report['failed_phase']}. Failed checks: {', '.join(report['failures'])}."
           level = 'notice' if report['status'] == 'passed' else 'error'

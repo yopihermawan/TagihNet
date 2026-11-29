@@ -104,6 +104,8 @@ Laporan privat terbit setelah pemeriksaan tambahan dan cleanup lulus. Job stagin
 
 Latihan PostgreSQL mencatat pembayaran dan reversal fiktif pada sumber sementara setelah backup dan bukti pembanding tersedia. Verifier mengambil jumlah perubahan dari ledger sumber, menghapus database sumber uji, lalu memulihkan salinan penerima dan mengecek kesesuaian dengan bukti snapshot. Laporan `post_backup_billing` menunjukkan jumlah pembayaran dan reversal yang perlu direkonsiliasi serta selisih saldo.
 
+Pada database lab baru yang dipulihkan dari paket yang sama, latihan menerapkan transaksi fiktif dengan referensi kejadian asli melalui fungsi pencatatan pembayaran dan reversal. Laporan `post_backup_replay` mencatat saldo hasil rekonsiliasi dan jumlah penambahan pada ledger, audit, dan antrean. Penerapan kedua harus mempertahankan hash seluruh tabel dan sequence hasil penerapan pertama. Seluruh database latihan dibersihkan sesudah pengujian.
+
 ```bash
 .venv/bin/python scripts/postgres_lab.py run scripts/verify_network_recovery_migration.py --output data/evidence/rekonsiliasi-pascabackup-baru.json
 ```

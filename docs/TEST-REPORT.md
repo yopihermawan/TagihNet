@@ -902,3 +902,9 @@ Impor SQL membutuhkan 0,489–0,638 detik dengan median 0,513 detik. Durasi lab 
 Pada 30 November 2026 WIB, sumber fiktif mencatat pembayaran Rp40.000 dan Rp15.000 setelah backup, lalu membalik pembayaran Rp15.000. Hash baris pembayaran dan reversal lama tetap cocok. Data fiktif terakhir memiliki saldo tagihan Rp110.000. Setelah sumber uji dihapus, paket yang dipulihkan cocok dengan bukti snapshot pada 61 tabel, 345 baris, dan 56 sequence, termasuk saldo tagihan Rp150.000.
 
 Laporan mencatat dua pembayaran dan satu reversal yang perlu direkonsiliasi, dengan selisih saldo bersih Rp40.000. Latihan berhenti pada pemeriksaan selisih. Seluruh database uji dibersihkan, dan laporan privat tersedia di `data/evidence/recovery-post-backup-billing-20261130.json`. [Prosedur latihan](STAGING-RECOVERY.md#latihan-rekonsiliasi-pembayaran-pascabackup)
+
+## Penerapan ulang pembayaran setelah restore
+
+Pada 30 November 2026 WIB, database lab baru dipulihkan dari paket penerima setelah sumber fiktif dihapus. Seluruh tabel dan sequence cocok dengan snapshot. Penerapan dua pembayaran dan satu reversal dengan referensi kejadian asli membawa saldo dari Rp150.000 ke Rp110.000, sesuai saldo sumber terakhir. Ledger lama tetap cocok dan penambahannya terdiri dari dua pembayaran, satu reversal, tiga audit, dan tiga job antrean.
+
+Penerapan kedua menghasilkan nol pembayaran baru. Hash seluruh tabel, sequence, dan saldo Rp110.000 tetap cocok dengan hasil penerapan pertama. Seluruh database uji dibersihkan. Peristiwa yang diterapkan berasal dari fixture lab. Pemulihan produksi memerlukan catatan transaksi independen yang telah direkonsiliasi. Laporan privat tersedia di `data/evidence/recovery-post-backup-replay-20261130.json`. [Panduan latihan](STAGING-RECOVERY.md#latihan-rekonsiliasi-pembayaran-pascabackup)
