@@ -56,6 +56,18 @@ Inventaris mengautentikasi isi AES-GCM dan memeriksa penanda dump PostgreSQL `PG
 
 Pilih output baru di luar direktori arsip dan custody. Laporan diterbitkan sebagai file privat `0600`. Exit 0 berarti verifikasi lulus. Exit 1 menandai masalah seperti arsip rusak, pasangan parsial, backup terpantau di luar daftar, paket yang tidak cocok, atau perubahan metadata saat diperiksa. Saat dua direktori custody diberikan, backup terpantau harus memiliki paket yang cocok. Cadangan historis ditampilkan bersama status dan pasangan yang ditemukan. Ukuran logis membantu perencanaan retensi, sedangkan uji pemulihan database tetap mengikuti prosedur restore pada target terpisah.
 
+### Simulasi retensi backup
+
+Tambahkan umur dalam hari dan jumlah arsip terbaru yang ingin dipertahankan. Contoh ini memakai tujuh hari dan tiga arsip terbaru untuk peninjauan.
+
+```bash
+.venv/bin/python scripts/staging_backup_inventory.py --directory data/staging --package-root data/recovery-handoff/archives --keys-root data/recovery-handoff/keys --retain-days 7 --keep-latest 3 --output data/evidence/backup-retention-baru.json
+```
+
+Arsip yang ditunjuk watcher, arsip terbaru sesuai jumlah pilihan, dan arsip yang masih dalam jendela umur masuk kategori `retain`. Umur dihitung dari timestamp yang diautentikasi. Arsip lebih tua dengan paket kustodi lokal yang cocok masuk `review`. Arsip lebih tua tanpa pasangan cocok masuk `needs_verified_copy`. Inventaris bermasalah atau berubah saat dibaca menghasilkan rencana `blocked`.
+
+Perintah menghasilkan laporan baca-saja dengan jumlah dan ukuran logis per kategori. Untuk keputusan retensi produksi, gunakan inventaris yang baru dan konfirmasi salinan pada media offsite serta aturan retensi organisasi.
+
 ## Bukti pemulihan untuk penerima
 
 Pada staging sumber, buat paket untuk backup terpantau lalu terbitkan bukti saat hasil restore lab cocok dengan staging.

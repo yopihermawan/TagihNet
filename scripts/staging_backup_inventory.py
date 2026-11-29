@@ -6,18 +6,28 @@ import os
 import stat
 import sys
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from core.backup_archive import ArchiveError, atomic_output, read_key
 from scripts import staging_ops as ops
-from scripts.recovery_package import archive_details, mfa_key, private_directory, separated, verify_package
+from scripts.recovery_package import archive_details, file_identity, mfa_key, private_directory, separated, verify_package
 
 
 def archive_paths(folder):
     return sorted(path for path in folder.iterdir() if path.suffix == '.tnbk')
+
+
+def archive_identities(paths):
+    result = {}
+    for path in paths:
+        try:
+            result[path] = file_identity(path.lstat())
+        except OSError:
+            result[path] = None
+    return result
 
 
 def custody_inventory(archives, keys, expected_mfa):
@@ -54,6 +64,7 @@ def inventory(directory, output, package_root=None, keys_root=None, now=None):
     job_path = directory / 'ops/backup.json'
     job = ops.read_json(job_path, {})
     paths = archive_paths(folder)
+    identities = archive_identities(paths)
     key = read_key(Path(config['backup_key_file']))
     packages, custody = None, {}
     if package_root is not None:
@@ -93,7 +104,8 @@ def inventory(directory, output, package_root=None, keys_root=None, now=None):
             failures.append('latest_archive_unverified')
         elif packages is not None and not latest['custody_packages']:
             failures.append('latest_custody_unverified')
-    if paths != archive_paths(folder) or job != ops.read_json(job_path, {}) or config != ops.policy(directory):
+    if (identities != archive_identities(archive_paths(folder)) or job != ops.read_json(job_path, {})
+            or config != ops.policy(directory)):
         failures.append('inventory_changed')
     age = (checked_at - datetime.fromisoformat(latest['created_at'])).total_seconds() if latest and latest['created_at'] else None
     return {'version': 1, 'project': config['project'], 'checked_at': checked_at.isoformat(),
@@ -104,20 +116,71 @@ def inventory(directory, output, package_root=None, keys_root=None, now=None):
             'archives': list(records.values()), 'packages': packages}
 
 
+def retention_plan(report, retain_days, keep_latest):
+    """Classify authenticated archives for review under an explicit age and count policy."""
+    cutoff = datetime.fromisoformat(report["checked_at"]) - timedelta(days=retain_days)
+    eligible = report["status"] == "verified"
+    dates = {item["name"]: datetime.fromisoformat(item["created_at"])
+             for item in report["archives"] if item["status"] == "verified"}
+    newest = set(sorted(dates, key=lambda name: (dates[name], name), reverse=True)[:keep_latest])
+    counts = dict.fromkeys(("retain", "review", "needs_verified_copy", "blocked"), 0)
+    sizes = dict.fromkeys(counts, 0)
+    decisions = []
+    for archive in report["archives"]:
+        name = archive["name"]
+        if not eligible:
+            decision, reason = "blocked", "inventory_attention"
+        elif name == report["latest_archive"]:
+            decision, reason = "retain", "monitored_backup"
+        elif name in newest:
+            decision, reason = "retain", "newest_archives"
+        elif dates[name] >= cutoff:
+            decision, reason = "retain", "within_retention_window"
+        elif not archive["custody_packages"]:
+            decision, reason = "needs_verified_copy", "no_matching_custody"
+        else:
+            decision, reason = "review", "outside_retention_window"
+        counts[decision] += 1
+        sizes[decision] += archive["bytes"] or 0
+        decisions.append({"name": name, "decision": decision, "reason": reason})
+    return {"status": "ready" if eligible else "blocked", "retain_days": retain_days, "keep_latest": keep_latest,
+            "cutoff_at": cutoff.isoformat(), "archive_counts": counts, "logical_bytes": sizes,
+            "decisions": decisions}
+
+
+def positive_integer(value):
+    try:
+        number = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("Nilai harus bilangan bulat positif.") from None
+    if number < 1:
+        raise argparse.ArgumentTypeError("Nilai harus bilangan bulat positif.")
+    return number
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--directory', type=Path, default=ROOT / 'data/staging')
     parser.add_argument('--package-root', type=Path)
     parser.add_argument('--keys-root', type=Path)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--retain-days', type=positive_integer, help='Jendela retensi untuk laporan baca-saja.')
+    parser.add_argument('--keep-latest', type=positive_integer, help='Jumlah arsip terbaru yang dipertahankan.')
     args = parser.parse_args()
+    if (args.retain_days is None) != (args.keep_latest is None):
+        parser.error('--retain-days dan --keep-latest harus diberikan bersama.')
     try:
         if os.path.lexists(args.output):
             raise ValueError('Laporan sudah ada.')
         report = inventory(args.directory, args.output, args.package_root, args.keys_root)
+        summary = {name: report[name] for name in ('status', 'archive_count', 'archive_bytes', 'latest_age_seconds', 'issues')}
+        if args.retain_days is not None:
+            plan = retention_plan(report, args.retain_days, args.keep_latest)
+            report['retention_plan'] = plan
+            summary['retention_plan'] = {k: v for k, v in plan.items() if k != 'decisions'}
         with atomic_output(args.output) as stream:
             stream.write(json.dumps(report, sort_keys=True, indent=2).encode())
-        print(json.dumps({name: report[name] for name in ('status', 'archive_count', 'archive_bytes', 'latest_age_seconds', 'issues')}))
+        print(json.dumps(summary))
         return 0 if report['status'] == 'verified' else 1
     except Exception as error:
         parser.exit(1, f'Inventaris gagal: {type(error).__name__}. Periksa izin, direktori, dan pasangan arsip/kunci.\n')

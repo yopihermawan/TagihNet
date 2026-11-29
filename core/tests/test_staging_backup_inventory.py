@@ -62,6 +62,79 @@ class BackupInventoryTests(SimpleTestCase):
             return custody.ensure_pair(self.stage, self.packages, self.keys,
                                        now=self.checked_at.timestamp() if now is None else now)
 
+    def aged_archive(self, name, age_days):
+        target = self.folder / name
+        with patch('core.backup_archive.datetime') as clock:
+            clock.now.return_value = self.checked_at - timedelta(days=age_days)
+            encrypt_stream(io.BytesIO(b'PGDMPretention fixture'), target, self.key, 'postgresql')
+        return target
+
+    def test_retention_uses_authenticated_cutoff_and_protects_monitored_and_newest_archives(self):
+        tracked = self.aged_archive('tracked-old.tnbk', 20)
+        aged = self.aged_archive('aged-with-copy.tnbk', 9)
+        self.aged_archive('aged-without-copy.tnbk', 10)
+        self.aged_archive('cutoff.tnbk', 7)
+        ops.write_json(self.job_file, {**self.job, 'last_archive': str(tracked)})
+        self.export('last', tracked)
+        self.export('received', aged)
+        os.utime(aged, (self.checked_at.timestamp(), self.checked_at.timestamp()))
+
+        contents = {path.name: path.read_bytes() for path in self.folder.iterdir()}
+        report = self.inspect(custody=True)
+        plan = inventory.retention_plan(report, 7, 1)
+        decisions = {row['name']: (row['decision'], row['reason']) for row in plan['decisions']}
+        self.assertEqual(decisions, {
+            self.latest.name: ('retain', 'newest_archives'),
+            tracked.name: ('retain', 'monitored_backup'),
+            'cutoff.tnbk': ('retain', 'within_retention_window'),
+            aged.name: ('review', 'outside_retention_window'),
+            'aged-without-copy.tnbk': ('needs_verified_copy', 'no_matching_custody'),
+        })
+        self.assertEqual(plan['archive_counts'], {'retain': 3, 'review': 1, 'needs_verified_copy': 1, 'blocked': 0})
+        self.assertEqual(plan['logical_bytes']['review'], aged.stat().st_size)
+        self.assertEqual(sum(plan['logical_bytes'].values()), report['archive_bytes'])
+        self.assertEqual(inventory.retention_plan(report, 7, 3)['archive_counts']['review'], 0)
+        self.assertEqual({path.name: path.read_bytes() for path in self.folder.iterdir()}, contents)
+
+    def test_retention_requires_verified_custody_and_blocks_unverified_inventory(self):
+        aged = self.aged_archive('aged.tnbk', 10)
+        plan = inventory.retention_plan(self.inspect(), 7, 1)
+        self.assertEqual(plan['archive_counts']['needs_verified_copy'], 1)
+        damaged = bytearray(aged.read_bytes())
+        damaged[-1] ^= 1
+        aged.write_bytes(damaged)
+        plan = inventory.retention_plan(self.inspect(), 7, 1)
+        self.assertEqual(plan['status'], 'blocked')
+        self.assertEqual(plan['archive_counts'], {'retain': 0, 'review': 0, 'needs_verified_copy': 0, 'blocked': 2})
+
+    def test_archive_identity_change_after_verification_blocks_retention(self):
+        aged = self.aged_archive('aged.tnbk', 10)
+        read_details = inventory.archive_details
+
+        def read_with_change(path, key):
+            details = read_details(path, key)
+            if path == self.latest:
+                os.utime(aged, (1, 1))
+            return details
+
+        with patch.object(inventory, 'archive_details', side_effect=read_with_change):
+            report = self.inspect()
+        self.assertEqual(report['issues'], ['inventory_changed'])
+        self.assertEqual(inventory.retention_plan(report, 7, 1)['status'], 'blocked')
+
+    def test_retention_cli_requires_both_positive_values_before_inventory(self):
+        options = (('--retain-days', '7'), ('--keep-latest', '3'),
+                   ('--retain-days', '0', '--keep-latest', '3'),
+                   ('--retain-days', '7', '--keep-latest', '-1'))
+        for arguments in options:
+            with (self.subTest(arguments=arguments),
+                  patch.object(inventory.sys, 'argv', ['inventory', '--output', str(self.output), *arguments]),
+                  patch.object(inventory, 'inventory') as inspect, redirect_stderr(io.StringIO()),
+                  self.assertRaises(SystemExit)):
+                inventory.main()
+            inspect.assert_not_called()
+        self.assertFalse(self.output.exists())
+
     def test_read_only_inventory_authenticates_age_and_matches_ciphertext(self):
         self.export()
         other = self.folder / 'other.tnbk'

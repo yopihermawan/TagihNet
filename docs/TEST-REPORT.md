@@ -866,3 +866,9 @@ Pada 29 November 2026 WIB, backup terpantau staging yang cocok dengan sumber men
 Ke-23 tes terkait backup dan bukti lulus. Tes menolak bukti yang diubah sebelum restore, serta memeriksa pertukaran paket dan perubahan hash hasil restore. Data staging memakai salinan lokal. Verifikasi media dan akses offsite masih memerlukan tujuan yang independen.
 
 Job PostgreSQL pada commit `3f3bb84` lulus setelah database sumber fiktif dihapus. Salinan paket dan bukti penerima cocok. Hasil mencatat 61 tabel, 345 baris, 56 sequence, dan cleanup berhasil. [Job PostgreSQL](https://github.com/yopihermawan/TagihNet/actions/runs/46270174725/job/141369098578)
+
+## Simulasi retensi backup staging
+
+Pada 29 November 2026 WIB, inventaris mengautentikasi 21 arsip terpantau dengan ukuran logis 5.457.430 byte dan memverifikasi 17 paket kustodi lokal. Simulasi dengan jendela tujuh hari dan minimal tiga arsip terbaru mempertahankan 7 arsip, menandai 11 untuk ditinjau, dan menemukan 3 arsip lama yang masih memerlukan salinan terverifikasi. Laporan baca-saja tersimpan dengan izin `0600` di `data/evidence/staging-backup-retention-verified-20261129.json`. [Cara menjalankan simulasi](RECOVERY-HANDOFF.md#simulasi-retensi-backup)
+
+Sebelas arsip yang ditandai berukuran logis 2.704.655 byte. Docker VFS memiliki sekitar 1.120 MiB ruang bebas, sedangkan estimasi untuk memuat image uji Compose lengkap mencapai 1.732 MiB. Hasil simulasi menunjukkan bahwa arsip terpantau hanya menyumbang sebagian kecil dari kekurangan ruang tersebut. Ke-23 tes inventaris dan bukti pemulihan lulus, termasuk pemblokiran simulasi bila arsip berubah selama pemeriksaan. Pemeriksaan Django dan migrasi juga lulus.
