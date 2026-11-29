@@ -44,7 +44,7 @@ Nomor kriteria mengikuti brief awal. Istilah **Simulasi** menunjukkan alur yang 
 | Pembayaran | Penyedia gateway, akun sandbox, identitas merchant dan webhook sesuai dokumentasi resmi | Tanda tangan, order dan nominal benar, replay dan kejadian tidak berurutan aman, ledger serta aktivasi cocok |
 | Jaringan | Lab MikroTik/RADIUS yang diizinkan, akses privat dan akun dengan hak minimum | Sesi sebelum/sesudah isolir dan aktivasi, polling, IPv4/IPv6 laboratorium dan rekonsiliasi antrean |
 | Pengiriman | Penyedia SMTP dan kanal pemberitahuan yang dipilih | Reset lewat STARTTLS loopback lulus. Verifikasi penyedia memerlukan akun sandbox, domain pengirim, dan pengujian kanal nyata |
-| Operasi | Penyimpanan backup terpisah, aturan retensi, pemantauan dari host lain, dan anggaran kapasitas | Seluruh 21 arsip dalam inventaris 29 November memiliki pasangan lokal yang cocok. Tiga pasangan yang baru disimpan lulus restore dari direktori kustodi lokal. Verifikasi media offsite, waktu pemulihan, beban, failover, dan audit independen memakai target produksi |
+| Operasi | Penyimpanan backup terpisah, aturan retensi, pemantauan dari host lain, dan anggaran kapasitas | Seluruh 21 arsip dalam inventaris 29 November memiliki pasangan lokal yang cocok. Restore dari kustodi lokal lulus dan waktu pemulihan lab terukur. Verifikasi media offsite, pemulihan layanan, beban, failover, dan audit independen memakai target produksi |
 
 [Pemeriksaan konfigurasi target produksi](RELEASE-RUNBOOK.md#pemeriksaan-konfigurasi-target-produksi)
 

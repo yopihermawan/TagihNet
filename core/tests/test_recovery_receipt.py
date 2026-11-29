@@ -1,11 +1,15 @@
+import hashlib
+import io
 import json
+import os
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
 from django.test import SimpleTestCase
 
-from core.backup_archive import ArchiveError, ArchiveKey
+from core.backup_archive import ArchiveError, ArchiveKey, encrypt_stream
 from scripts.recovery_package import Material
 from scripts.recovery_receipt import read_receipt, verify_snapshot, write_receipt
 from scripts import verify_received_restore
@@ -56,21 +60,36 @@ class RecoveryReceiptTests(SimpleTestCase):
         archive.assert_not_called()
         restore.assert_not_called()
 
-    def test_historical_restore_reports_only_counts_and_identifies_its_scope(self):
+    def test_historical_restore_reports_counts_and_timing_from_authenticated_archive(self):
         package, keys = self.root / "package", self.root / "keys"
-        restored_archive = self.root / "frozen.tnbk"
+        package.mkdir(mode=0o700)
+        archive = package / "archive.tnbk"
+        created = datetime(2026, 11, 20, 1, 0, tzinfo=timezone.utc)
+        started = datetime(2026, 11, 20, 4, 0, 0, 125000, timezone.utc)
+        with patch("core.backup_archive.datetime") as header_clock:
+            header_clock.now.return_value = created
+            encrypt_stream(io.BytesIO(b"PGDMP test fixture"), archive, self.material.key, "postgresql")
+        self.material.metadata.update(archive_size=archive.stat().st_size,
+                                      archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),
+                                      created_at=started.isoformat())
+        os.utime(archive, (started.timestamp(), started.timestamp()))
         with (patch.object(verify_received_restore, "materials", return_value=self.material),
               patch.object(verify_received_restore, "read_receipt") as read,
-              patch.object(verify_received_restore, "frozen_archive") as freeze,
+              patch.object(verify_received_restore, "datetime", wraps=datetime) as clock,
+              patch.object(verify_received_restore, "monotonic", side_effect=[100, 102.5]),
               patch.object(verify_received_restore, "restore_snapshot", return_value=(self.snapshot, 1.234, 2)) as restore):
-            freeze.return_value.__enter__.return_value = restored_archive
+            clock.now.return_value = started
             result = verify_received_restore.verify_received(package, keys, None)
         read.assert_not_called()
-        freeze.assert_called_once_with(package / "archive.tnbk", self.material)
+        restored_archive = restore.call_args.args[0]
+        self.assertNotEqual(restored_archive, archive)
+        self.assertFalse(restored_archive.exists())
         restore.assert_called_once_with(restored_archive, self.material, environ=None)
         self.assertEqual(result, {
             "status": "passed", "scope": "historical_postgresql_restore", "package_id": "a" * 32,
             "counts": {"tables": 1, "rows": 1, "sequences": 1, "mfa_records": 2}, "restore_seconds": 1.234,
+            "timing": {"started_at": started.isoformat(), "archive_created_at": created.isoformat(),
+                       "backup_age_seconds": 10800.125, "lab_drill_seconds": 2.5},
             "disposable_database_removed": True, "production_ready": False,
         })
 

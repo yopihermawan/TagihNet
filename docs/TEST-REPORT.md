@@ -890,3 +890,9 @@ Inventaris ulang memverifikasi 23 paket kustodi dan mencatat pasangan yang cocok
 Pada verifikasi GitHub pertama, job SQLite menemui konflik lock ketika regenerasi kode pemulihan bertemu penggantian kata sandi. Rollback savepoint di SQLite masih menahan lock transaksi induk. Retry kini mengulang transaksi luar saat konflik muncul di verifikasi MFA. Tes regresi menyuntikkan satu konflik dan memastikan data akun dibaca ulang, versi sesi naik satu kali, dan satu audit tercatat. [Verifikasi pertama](https://github.com/yopihermawan/TagihNet/actions/runs/46286242398)
 
 Pengulangan lokal setelah perbaikan savepoint masih menemukan pembacaan MFA yang terhalang saat transaksi lain membuat hash kata sandi. Penggantian kata sandi, enrollment, dan regenerasi kode kini mengambil giliran tulis SQLite melalui baris keanggotaan sebelum membaca keadaan akun. Retry SQLite tetap berbatas lima percobaan dengan jeda yang memberi waktu transaksi sebelumnya selesai. Tes paralel memulai kedua operasi bersamaan dan memeriksa jumlah perubahan versi sesi serta audit.
+
+## Pengukuran pemulihan paket di lab
+
+Pada 30 November 2026 sekitar pukul 00.18 WIB, tiga pemulihan dari paket penerima untuk backup terpantau lulus. Masing-masing cocok dengan bukti pada 62 tabel, 327 baris, 57 sequence, dan nol record MFA. Backup dibuat pada 29 November pukul 17.51 WIB dan berusia sekitar 6 jam 26 menit saat pengukuran.
+
+Impor SQL membutuhkan 0,489–0,638 detik dengan median 0,513 detik. Durasi lab sejak paket mulai diverifikasi hingga rekonsiliasi selesai dan database uji dibersihkan mencapai 0,691–0,888 detik dengan median 0,694 detik. Laporan privat tersimpan di `data/evidence/received-restore-timing-20261130/`. Pengukuran memakai paket yang sudah berada di host lab dan PostgreSQL yang sudah aktif. RPO dan RTO produksi menunggu pengujian pemulihan layanan pada target. [Definisi pengukuran](RECOVERY-HANDOFF.md#mengukur-usia-backup-dan-durasi-pemulihan-lab)

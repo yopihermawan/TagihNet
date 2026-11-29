@@ -3,7 +3,9 @@ import argparse
 import json
 import os
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
+from time import monotonic
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -15,9 +17,11 @@ from scripts.verify_monitored_restore import frozen_archive, restore_snapshot
 
 
 def verify_received(package, keys, receipt, *, environ=None):
+    began = monotonic()
+    started_at = datetime.now(timezone.utc)
     material = materials(package, keys)
     receipt_data = read_receipt(receipt, material) if receipt is not None else None
-    with frozen_archive(Path(package) / "archive.tnbk", material) as frozen:
+    with frozen_archive(Path(package) / "archive.tnbk", material) as (frozen, archive_created_at):
         snapshot, duration, mfa_count = restore_snapshot(frozen, material, environ=environ)
     if receipt_data is None:
         scope = "historical_postgresql_restore"
@@ -25,8 +29,11 @@ def verify_received(package, keys, receipt, *, environ=None):
     else:
         scope = "received_postgresql_restore"
         counts = verify_snapshot(receipt_data, snapshot, mfa_count)
+    age = (started_at - datetime.fromisoformat(archive_created_at)).total_seconds()
+    timing = {"started_at": started_at.isoformat(), "archive_created_at": archive_created_at,
+              "backup_age_seconds": round(age, 3), "lab_drill_seconds": round(monotonic() - began, 3)}
     return {"status": "passed", "scope": scope, "package_id": material.metadata["package_id"],
-            "counts": counts, "restore_seconds": round(duration, 3), "disposable_database_removed": True,
+            "counts": counts, "restore_seconds": round(duration, 3), "timing": timing, "disposable_database_removed": True,
             "production_ready": False}
 
 

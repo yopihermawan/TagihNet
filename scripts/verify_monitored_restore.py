@@ -121,8 +121,8 @@ def frozen_archive(archive, material):
     with tempfile.TemporaryDirectory(prefix='tagihnet-checked-restore-') as folder:
         frozen = Path(folder) / 'archive.tnbk'
         kit.copy_archive(archive, frozen)
-        kit.verify_content(frozen, material)
-        yield frozen
+        details = kit.verify_content(frozen, material)
+        yield frozen, details['created_at']
 
 
 def restore_snapshot(frozen, material, *, source_identity=None, environ=None):
@@ -162,7 +162,7 @@ def verify_restore(directory, package, keys, *, receipt_output=None):
     if not matches_backup(material.metadata, details, mfa_digest):
         raise ArchiveError('Paket harus cocok dengan arsip terpantau dan kunci MFA sumber.')
 
-    with frozen_archive(package / 'archive.tnbk', material) as frozen:
+    with frozen_archive(package / 'archive.tnbk', material) as (frozen, _):
         source_identity = database_container(directory)
         before = source_snapshot(directory)
         actual, duration, mfa_count = restore_snapshot(frozen, material, source_identity=source_identity)

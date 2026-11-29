@@ -161,7 +161,7 @@ def verify(environ):
                 key = read_key(key_file)
                 source_env = {**env, "TAGIHNET_DB_NAME": source}
                 postgres_backup(archive, key, source_env)
-                verify_archive(archive, key)
+                archive_header = verify_archive(archive, key)
 
                 phase = "forward_migration"
                 upgraded = databases.enter_context(fresh_database(control, report))
@@ -198,6 +198,8 @@ def verify(environ):
                 received = verify_received(receiver / "package", receiver / "keys", receiver / "receipt.json",
                                            environ=env)
                 assert received["status"] == "passed" and received["disposable_database_removed"]
+                assert received["timing"]["archive_created_at"] == archive_header["created_at"]
+                assert received["timing"]["lab_drill_seconds"] >= received["restore_seconds"] >= 0
 
                 phase = "historical_restore"
                 historical = verify_received(receiver / "package", receiver / "keys", None, environ=env)
@@ -221,7 +223,7 @@ def verify(environ):
                     sequences_verified=len(before["sequences"]), new_tables=1,
                     migration_metadata={table: len(ids) for table, ids in additions.items()},
                     repeat_migration_unchanged=True, retry_replay_passed=True, legacy_archive_restored=True,
-                    received_package_verified_after_source_removal=True,
+                    received_package_verified_after_source_removal=True, received_restore_timing_verified=True,
                     historical_restore_mfa_records=historical["counts"]["mfa_records"],
                     historical_restore_wrong_mfa_refused=True)
                 phase = "cleanup"

@@ -116,6 +116,8 @@ jobs:
               details += " Repeated migration, retry replay and pre-migration archive restore passed."
               if report.get('received_package_verified_after_source_removal'):
                   details += " Received package and receipt matched after the disposable source database was removed."
+              if report.get('received_restore_timing_verified'):
+                  details += " Restore timing used the authenticated archive timestamp and covered the full lab drill."
               if report.get('historical_restore_wrong_mfa_refused'):
                   details += (f" Historical restore decrypted {report['historical_restore_mfa_records']} fixture MFA records"
                               " and rejected an incompatible MFA key.")

@@ -86,6 +86,12 @@ Bukti privat `0600` memuat ID paket, hash arsip, hash gabungan isi tabel, kolom,
 
 Verifier memeriksa HMAC dan kecocokan paket sebelum restore. Database lab baru harus cocok dengan bukti, termasuk dekripsi record MFA yang tersedia. Setelah pemeriksaan, database uji dibersihkan. Keberhasilan membuktikan verifikasi dari berkas penerima dengan PostgreSQL lab. Penerapan offsite memerlukan media dan akses kustodi independen yang disetujui organisasi.
 
+### Mengukur usia backup dan durasi pemulihan lab
+
+Laporan penerima mencatat `restore_seconds` untuk impor SQL dan `timing.lab_drill_seconds` untuk durasi sejak pemeriksaan paket dimulai hingga rekonsiliasi selesai dan database uji dibersihkan. Durasi laboratorium memakai jam monotonik pada host dengan PostgreSQL lab yang sudah aktif dan berkas penerima sudah tersedia.
+
+`timing.backup_age_seconds` menghitung selisih `timing.started_at` dan `timing.archive_created_at` pada UTC. Waktu pembuatan berasal dari header arsip yang terautentikasi, termasuk saat paket diekspor lama setelah backup dibuat. Jika selisihnya negatif, periksa sinkronisasi jam sumber dan penerima. Penetapan RPO produksi perlu pembandingan titik pemulihan terhadap penulisan terakhir. Penetapan RTO produksi perlu mengukur sejak gangguan hingga layanan target berfungsi kembali, termasuk akses offsite, penyediaan infrastruktur, dan pengalihan trafik.
+
 ### Uji restore arsip historis
 
 Untuk arsip lama tanpa bukti pembanding sumber, uji paket dan kunci di lab PostgreSQL loopback terpisah. Buat salinan uji dari arsip dan kunci historis yang tersedia dengan prosedur [membuat salinan](#membuat-salinan).

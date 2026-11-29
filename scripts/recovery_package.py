@@ -209,6 +209,7 @@ def verify_content(archive,material):
     if (details['archive_size'] != material.metadata['archive_size']
             or not hmac.compare_digest(details['archive_sha256'], material.metadata['archive_sha256'])):
         raise ArchiveError('Ukuran/digest arsip tidak sesuai manifest.')
+    return details
 
 
 def verify_package(package,keys):
