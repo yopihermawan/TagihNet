@@ -848,3 +848,13 @@ Clone pemulihan sehat dengan worker tertahan. Watcher staging aktif kembali, dan
 Pada 29 November 2026 WIB, latihan dengan image yang dipin dari commit `542333d` lulus. Fixture memakai data bisnis yang sama dengan latihan pemulihan. Startup kandidat gagal terdeteksi dengan kode 37. Rollback memulihkan HTTPS dan sesi target, menjaga data, sequence, serta riwayat migrasi, dan mempertahankan worker tertahan. Cleanup lulus. Bukti privat tersedia di `data/evidence/staging-rollout-github-20261129.json`. [Hasil latihan](https://github.com/yopihermawan/TagihNet/actions/runs/46259160018)
 
 Ke-17 tes lokal latihan rollback lulus. CI reguler lulus untuk backend, PostgreSQL, browser, dan pemulihan staging pada commit yang sama. [Hasil CI](https://github.com/yopihermawan/TagihNet/actions/runs/46259159996)
+
+## Latihan migrasi PostgreSQL 0017 ke 0018
+
+Pada 29 November 2026 WIB, lab PostgreSQL membentuk skema `0017_isolation_scheduler` dan membuat backup terenkripsi dari data fiktif. Salinannya berhasil menjalani migrasi `0018_network_recovery`. Nama dan urutan kolom, hash 345 baris dari 61 tabel lama, dan 56 sequence cocok sesuai perubahan metadata yang diharapkan. Migrasi menambahkan satu tabel kosong, satu content type, empat permission, dan satu catatan migrasi.
+
+Pengulangan migrasi mempertahankan hasil yang sama. Pengujian job pemulihan memastikan replay mengembalikan job pengganti yang sama. Percobaan awal memakai job gagal yang memiliki job lebih baru sehingga pemeriksaan bisnis menolak retry. Fixture kemudian menempatkan job gagal sebagai job terbaru, sesuai alur operator.
+
+Backup `0017` berhasil dipulihkan ke database ketiga dengan hasil identik terhadap sumber lama. Ketiga database sementara dibersihkan. Laporan lokal tersedia di `data/evidence/network-recovery-forward-verified-20261129.json`. [Cara menjalankan latihan](RELEASE-RUNBOOK.md#latihan-migrasi-postgresql-0017-ke-0018)
+
+Job PostgreSQL pada commit `c939a9c` mengulangi latihan dengan jumlah tabel, baris, dan sequence yang sama. Migrasi ulang, replay, restore sebelum migrasi, dan cleanup lulus. CI reguler selesai dengan keempat job lulus. [Job PostgreSQL](https://github.com/yopihermawan/TagihNet/actions/runs/46264132264/job/141350169402) · [Hasil CI](https://github.com/yopihermawan/TagihNet/actions/runs/46264132264)
