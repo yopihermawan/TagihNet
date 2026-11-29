@@ -32,7 +32,7 @@ def retry_locked(function):
                 inside_sqlite_transaction = sqlite_lock and transaction.get_connection().in_atomic_block
                 if not retryable or inside_sqlite_transaction or attempt == 4:
                     raise
-                delay = 0.04 * (2 ** attempt)
+                delay = (0.20 if sqlite_lock else 0.04) * (2 ** attempt)
                 # SQLite readers can both lose the write lock upgrade and otherwise retry in step.
                 time.sleep(delay * uniform(0.5, 1.5) if sqlite_lock else delay)
     return wrapped

@@ -14,7 +14,7 @@ from cryptography.fernet import Fernet
 from django.conf import settings
 from django.contrib.auth import get_user_model, login, password_validation
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import OperationalError, transaction
+from django.db import OperationalError, connection, transaction
 from django.db.models import F
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
@@ -123,6 +123,14 @@ def matching_step(secret, code, last_step):
     return None
 
 
+def lock_auth_membership(user_id):
+    member = Membership.objects.filter(user_id=user_id)
+    if connection.vendor == "sqlite":
+        # Reserve the writer before reading account state. SQLite ignores SELECT FOR UPDATE.
+        member.update(session_version=F("session_version"))
+    return member.select_for_update().get()
+
+
 @retry_locked
 @transaction.atomic
 @sensitive_variables()
@@ -148,7 +156,7 @@ def verify_factor(user, code):
 @transaction.atomic
 @sensitive_variables()
 def confirm_enrollment(user, encrypted, code, correlation_id=None):
-    Membership.objects.select_for_update().get(user=user)
+    lock_auth_membership(user.pk)
     if MFADevice.objects.filter(user=user).exists():
         raise ValidationError("MFA sudah aktif. Secret tidak akan ditimpa.")
     step = matching_step(decrypt_secret(encrypted), code.strip(), -1)
@@ -165,7 +173,7 @@ def confirm_enrollment(user, encrypted, code, correlation_id=None):
 @transaction.atomic
 @sensitive_variables()
 def regenerate_codes(user, correlation_id=None):
-    Membership.objects.select_for_update().get(user=user)
+    lock_auth_membership(user.pk)
     device = MFADevice.objects.select_for_update().get(user=user)
     codes, hashes = new_recovery_codes()
     device.recovery_hashes = hashes
@@ -183,7 +191,7 @@ def change_own_password(actor, old_password, new_password, code, *, access_versi
                         auth_hash, correlation_id=None):
     """Recheck current session, password and factor under locks; never accepts a target account."""
     try:
-        member = Membership.objects.select_for_update().get(user_id=actor.pk)
+        member = lock_auth_membership(actor.pk)
         user = get_user_model().objects.select_for_update().get(pk=actor.pk, is_active=True)
     except (Membership.DoesNotExist, get_user_model().DoesNotExist):
         raise PermissionDenied("Akses akun berubah. Masuk kembali.") from None

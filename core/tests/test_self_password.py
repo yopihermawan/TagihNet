@@ -2,6 +2,7 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from threading import Barrier
 from unittest import skipUnless
 from unittest.mock import patch
 
@@ -235,10 +236,15 @@ class OwnPasswordConcurrencyTests(TransactionTestCase):
                       "mfa_revision": str(device.revision), "auth_hash": self.user.get_session_auth_hash()}
 
     def parallel(self, callback):
+        start = Barrier(2, timeout=10)
+
         def run(index):
             close_old_connections()
-            try:return callback(index)
-            finally:close_old_connections()
+            try:
+                start.wait()
+                return callback(index)
+            finally:
+                close_old_connections()
         with ThreadPoolExecutor(max_workers=2) as pool:return list(pool.map(run, range(2)))
 
     def test_two_password_changes_allow_one_commit_and_one_audit(self):
@@ -262,6 +268,7 @@ class OwnPasswordConcurrencyTests(TransactionTestCase):
             return True
         results = self.parallel(action)
         self.assertTrue(results[1])
+        self.assertEqual(AuditEvent.objects.filter(action="auth.recovery_regenerated").count(), 1)
         self.assertEqual(AuditEvent.objects.filter(action="auth.password_changed").count(), int(results[0]))
         self.assertEqual(Membership.objects.get(user=self.user).session_version, self.proof["access_version"] + 1 + int(results[0]))
 
