@@ -27,10 +27,19 @@ jobs:
           from pathlib import Path
 
           log = Path(os.environ['RUNNER_TEMP']) / 'tagihnet-backend-tests.log'
-          failures = re.findall(r'^(?:FAIL|ERROR): ([A-Za-z_][A-Za-z0-9_]*) \(([A-Za-z0-9_.]+)\)$',
-                                log.read_text(errors='replace'), flags=re.M)
-          for name, test_class in failures:
-              print(f"::error title=SQLite test failure::{test_class}.{name}")
+          text = log.read_text(errors='replace')
+          failures = list(re.finditer(r'^(FAIL|ERROR): ([A-Za-z_][A-Za-z0-9_]*) \(([A-Za-z0-9_.]+)\)$',
+                                      text, flags=re.M))
+          for index, failure in enumerate(failures):
+              kind, name, identifier = failure.groups()
+              if not identifier.endswith(f'.{name}'):
+                  identifier = f'{identifier}.{name}'
+              end = failures[index + 1].start() if index + 1 < len(failures) else len(text)
+              trace = text[failure.end():end]
+              locked = re.search(r'^django\.db\.utils\.OperationalError: database (?:(?:table|schema) )?is locked\b',
+                                 trace, flags=re.M)
+              reason = ' (SQLite lock)' if locked else ''
+              print(f"::error title=SQLite test failure::{kind} {identifier}{reason}")
           PY
           exit 1
       - name: Verify reset email on loopback STARTTLS

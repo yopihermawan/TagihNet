@@ -4,6 +4,7 @@ import time
 import uuid
 from datetime import date
 from functools import wraps
+from random import uniform
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import OperationalError, transaction
@@ -24,12 +25,14 @@ def retry_locked(function):
                 cause = exc.__cause__
                 state = getattr(cause, "sqlstate", None)
                 sqlite_code = getattr(cause, "sqlite_errorcode", 0)
-                retryable = (state in {"40001", "40P01", "55P03"} or (sqlite_code & 255) in {5, 6}
-                    or (state is None and str(exc).lower().startswith(
-                        ("database is locked", "database table is locked", "database schema is locked"))))
+                sqlite_lock = (sqlite_code & 255) in {5, 6} or (state is None and str(exc).lower().startswith(
+                    ("database is locked", "database table is locked", "database schema is locked")))
+                retryable = state in {"40001", "40P01", "55P03"} or sqlite_lock
                 if not retryable or attempt == 4:
                     raise
-                time.sleep(0.04 * (2 ** attempt))
+                delay = 0.04 * (2 ** attempt)
+                # SQLite readers can both lose the write lock upgrade and otherwise retry in step.
+                time.sleep(delay * uniform(0.5, 1.5) if sqlite_lock else delay)
     return wrapped
 
 

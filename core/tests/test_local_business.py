@@ -2,6 +2,7 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
+from threading import Barrier
 from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core import signing
@@ -457,20 +458,29 @@ class CashConcurrencyTests(BusinessFixture,TransactionTestCase):
 
     def parallel(self,tokens):
         actor_id=self.actor.pk
+        start = Barrier(len(tokens), timeout=10)
+
         def work(token):
             close_old_connections()
             try:
                 actor=get_user_model().objects.get(pk=actor_id)
+                start.wait()
                 return actions.confirm(actor,token,time.time(),1)
-            except ValidationError:return 'rejected'
-            finally:close_old_connections()
+            except ValidationError as error:
+                return error
+            finally:
+                close_old_connections()
+
         with ThreadPoolExecutor(max_workers=2) as pool:return list(pool.map(work,tokens))
 
     def test_competing_spends_cannot_overdraw(self):
         fund=self.fund();self.post(fund,200)
         values={'fund':fund.pk,'kind':'expense','amount':150,'business_date':timezone.localdate().isoformat(),'note':'Pengeluaran paralel'}
         results=self.parallel([self.proposal('cash_post',values),self.proposal('cash_post',values)])
-        self.assertEqual(results.count('rejected'),1);self.assertEqual(balance(self.tenant,fund.pk),50)
+        rejected = [result.messages for result in results if isinstance(result, ValidationError)]
+        self.assertEqual(rejected, [['Saldo dana tidak mencukupi. Tidak ada pencatatan diterapkan.']])
+        self.assertEqual(m.CashMovement.objects.filter(fund=fund, kind='expense').count(), 1)
+        self.assertEqual(balance(self.tenant,fund.pk),50)
 
     def test_same_signed_request_commits_once(self):
         fund=self.fund();token=self.proposal('cash_post',{'fund':fund.pk,'kind':'funding','amount':100,'business_date':timezone.localdate().isoformat(),'note':'Permintaan paralel sama'})
