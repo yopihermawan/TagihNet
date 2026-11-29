@@ -3,6 +3,7 @@ import json
 import time
 from pathlib import Path
 from scripts import staging_ops as ops
+from scripts.check_https_runtime import check_https
 from scripts.staging_lab import compose,docker,pin_image,up,manifest
 from scripts.staging_preflight import check
 from scripts.recovery_package import export_package
@@ -33,6 +34,16 @@ def runtime_database(directory, failures=(), *, migrator=False):
     return report
 
 
+def runtime_https(directory):
+    port = manifest(directory)['port']
+    report = check_https('localhost', port, profile='staging', ca_file=directory / 'secrets/ca.crt')
+    assert report['status'] == 'passed', report['failures']
+    assert report['tls_version'] in ('TLSv1.2', 'TLSv1.3')
+    untrusted = check_https('localhost', port, profile='staging')
+    assert untrusted['failures'] == ['tls_certificate'], untrusted['failures']
+    print('PASS: HTTPS release probe verified health, anonymous login headers and Secure CSRF; system trust refused private CA.',flush=True)
+
+
 def active(directory,fingerprint):
     policy=ops.policy(directory);job=ops.read_json(directory/'ops/backup.json')
     package=directory.parent/'preflight-package';keys=directory.parent/'preflight-custody'
@@ -44,6 +55,7 @@ def active(directory,fingerprint):
     assert compose(directory,'ps','--quiet',capture=True).stdout.split()==old_ids
     up(directory,capture=True)  # Pinned image is accepted by Compose, without data/schema changes.
     wait_healthy(directory)
+    runtime_https(directory)
     runtime_database(directory)
     runtime_database(directory, ('schema_ddl_denied', 'table_ownership_separated'), migrator=True)
     result=check(directory,expected,package,keys)

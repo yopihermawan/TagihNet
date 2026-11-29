@@ -30,6 +30,18 @@ Perintah memerlukan koneksi jaringan PostgreSQL dengan `verify-full`. Transaksi 
 
 Keluaran JSON mencatat status, kode gagal, dan jumlah migrasi. Exit 0 mensyaratkan seluruh pemeriksaan lulus. Exit 1 menunjukkan konfigurasi, koneksi, privilege, atau migrasi perlu diperiksa.
 
+### Verifikasi HTTPS target
+
+Jalankan pemeriksaan pada hostname publik setelah listener HTTPS tersedia.
+
+```bash
+.venv/bin/python scripts/check_https_runtime.py --hostname "$TAGIHNET_PUBLIC_HOST"
+```
+
+Perintah memeriksa sertifikat dengan verifikasi hostname dan TLS minimal 1.2. Dua permintaan GET menuju `/health/` dan `/login/`. Pemeriksaan login anonim mencakup form CSRF, cookie Secure dengan SameSite, cache `no-store`, CSP, dan header keamanan. Profil bawaan `production` mengharapkan status health `integrations-disabled` dari konfigurasi aplikasi saat ini serta HSTS minimal satu tahun dengan `includeSubDomains`.
+
+Untuk Compose lokal gunakan `--profile staging`, hostname `localhost`, port proyek melalui `--port`, dan `--ca-file` yang menunjuk ke `secrets/ca.crt` proyek. Profil ini mengharapkan status health `simulation` dan HSTS minimal 3.600 detik tanpa cakupan subdomain. Keluaran JSON mencatat versi TLS serta kode pemeriksaan. Exit 0 berarti seluruh pemeriksaan HTTPS lulus, sedangkan exit 1 menunjukkan pemeriksaan yang gagal.
+
 ## Pilih image untuk satu proyek
 
 Build memakai versi kode/dependency yang ingin diuji. Catat commit/working tree dan image ID hasil build. Dari root checkout:
