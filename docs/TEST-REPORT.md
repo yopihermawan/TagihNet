@@ -858,3 +858,11 @@ Pengulangan migrasi mempertahankan hasil yang sama. Pengujian job pemulihan mema
 Backup `0017` berhasil dipulihkan ke database ketiga dengan hasil identik terhadap sumber lama. Ketiga database sementara dibersihkan. Laporan lokal tersedia di `data/evidence/network-recovery-forward-verified-20261129.json`. [Cara menjalankan latihan](RELEASE-RUNBOOK.md#latihan-migrasi-postgresql-0017-ke-0018)
 
 Job PostgreSQL pada commit `c939a9c` mengulangi latihan dengan jumlah tabel, baris, dan sequence yang sama. Migrasi ulang, replay, restore sebelum migrasi, dan cleanup lulus. CI reguler selesai dengan keempat job lulus. [Job PostgreSQL](https://github.com/yopihermawan/TagihNet/actions/runs/46264132264/job/141350169402) · [Hasil CI](https://github.com/yopihermawan/TagihNet/actions/runs/46264132264)
+
+## Verifikasi salinan paket dari sisi penerima
+
+Pada 29 November 2026 WIB, backup terpantau staging yang cocok dengan sumber menghasilkan bukti pemulihan terautentikasi. Paket, kustodi, dan bukti disalin ke direktori penerima sementara. Restore dari salinan penerima cocok pada 62 tabel, 327 baris, dan 57 sequence. Database uji dibersihkan. Laporan privat tersedia di `data/evidence/monitored-restore-receipt-20261129.json` dan `data/evidence/received-restore-20261129.json`. [Panduan verifikasi penerima](RECOVERY-HANDOFF.md#bukti-pemulihan-untuk-penerima)
+
+Ke-23 tes terkait backup dan bukti lulus. Tes menolak bukti yang diubah sebelum restore, serta memeriksa pertukaran paket dan perubahan hash hasil restore. Data staging memakai salinan lokal. Verifikasi media dan akses offsite masih memerlukan tujuan yang independen.
+
+Job PostgreSQL pada commit `3f3bb84` lulus setelah database sumber fiktif dihapus. Salinan paket dan bukti penerima cocok. Hasil mencatat 61 tabel, 345 baris, 56 sequence, dan cleanup berhasil. [Job PostgreSQL](https://github.com/yopihermawan/TagihNet/actions/runs/46270174725/job/141369098578)
