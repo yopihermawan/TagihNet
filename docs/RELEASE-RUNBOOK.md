@@ -110,6 +110,18 @@ Clone yang worker-nya ditahan harus memakai mode eksplisit recovery. Mode aktif 
 
 Recovery tidak mensyaratkan backup otomatis clone atau antrean snapshot kosong. Web/database dan paket diverifikasi; worker yang ternyata berjalan menyebabkan gagal. Passed tidak mengizinkan resume/cutover otomatis. Operator tetap merekonsiliasi transaksi, akses/MFA/consent dan antrian pascasnapshot sebelum tindakan eksplisit berikutnya.
 
+## Latihan migrasi PostgreSQL 0017 ke 0018
+
+Gunakan lab PostgreSQL loopback yang sudah berjalan. Perintah memakai role lab non-superuser dengan `CREATEDB`.
+
+```bash
+.venv/bin/python scripts/postgres_lab.py run scripts/verify_network_recovery_migration.py --output data/evidence/network-recovery-forward-baru.json
+```
+
+Verifier membentuk skema `0017_isolation_scheduler` dari riwayat migrasi dan mengisi data fiktif. Arsip terenkripsi dipulihkan ke database sementara kedua, lalu aplikasi menjalankan `0018_network_recovery`. Hash baris, nama dan urutan kolom, serta sequence diperiksa. Perubahan yang diharapkan adalah satu tabel baru kosong, satu content type, empat permission, dan satu catatan migrasi. Pengulangan migrasi harus menghasilkan isi yang sama.
+
+Sesudah pengujian job pemulihan dan replay, verifier mengembalikan arsip `0017` ke database sementara ketiga dan mencocokkannya dengan sumber lama. Cleanup menghapus ketiga database latihan. Workflow CI menjalankan perintah yang sama di layanan PostgreSQL sementara. [Riwayat migrasi pemulihan jaringan](TEST-REPORT.md#pemulihan-job-jaringan)
+
 ## Migrasi koordinat0012 →0013
 
 Kandidat ini memakai core0013 dan digest aplikasi `44df7efa26391fdcf51bc4ba8895c6a3c618f290a78fee7d149a407aed6dac13`. [LOCATIONS](LOCATIONS.md) menjelaskan input, scope dan migrasinya. Penulis/watchernya dihentikan, backup0012 memakai kunci lama diautentikasi, dan migrasi diuji pada salinan sebelum data tersimpan. Bandingkan seluruh nilai lama lewat proyeksi kolom lama, FK dan sequence; empat kolom baruNULL serta satu recorder0013/sequence+1 adalah perubahan yang diharapkan. SQLite constraint rebuild harus menjaga high-water ID pelanggan/PSB.

@@ -66,6 +66,35 @@ jobs:
         env:
           TAGIHNET_PG_TOOLS_CONTAINER: ${{ job.services.postgres.id }}
         run: python scripts/verify_postgres.py
+      - name: Rehearse the PostgreSQL 0017 to 0018 migration
+        timeout-minutes: 3
+        env:
+          TAGIHNET_PG_TOOLS_CONTAINER: ${{ job.services.postgres.id }}
+        run: python scripts/verify_network_recovery_migration.py --output "$RUNNER_TEMP/tagihnet-forward-migration.json"
+      - name: Summarize the forward migration
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          path = Path(os.environ['RUNNER_TEMP']) / 'tagihnet-forward-migration.json'
+          if not path.is_file():
+              raise SystemExit(0)
+          report = json.loads(path.read_text())
+          details = f"Result {report['status']} with cleanup {report['cleanup']}."
+          if report['status'] == 'passed':
+              details += (f" Preserved {report['tables_preserved']} tables, {report['rows_preserved']} rows "
+                          f"and verified {report['sequences_verified']} old sequences.")
+              details += " Repeated migration, retry replay and pre-migration archive restore passed."
+          else:
+              details += f" Phase: {report['failed_phase']}. Failed checks: {', '.join(report['failures'])}."
+          level = 'notice' if report['status'] == 'passed' else 'error'
+          print(f"::{level} title=PostgreSQL 0017 to 0018::{details}")
+          with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a', encoding='utf-8') as summary:
+              summary.write('## PostgreSQL 0017 to 0018\n\n' + details + '\n')
+          PY
   browser:
     runs-on: ubuntu-latest
     steps:

@@ -1,0 +1,207 @@
+"""Rehearse the PostgreSQL 0017–0018 upgrade using only disposable lab databases."""
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import uuid
+from contextlib import ExitStack, contextmanager
+from datetime import date
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from core.backup_archive import atomic_output, generate_key, read_key, verify_archive
+from core.backup_database import pg_config, postgres_backup, postgres_restore
+from scripts.document_issuer_pg import check_metadata, compare_snapshots, snapshot_connection
+from scripts.verify_monitored_restore import connect
+
+LEGACY = "0017_isolation_scheduler"
+MIGRATION = "0018_network_recovery"
+MODELS = {"networkjobretry"}
+LAB_DATABASES = {"tagihnet_lab", "tagihnet_ci"}
+
+
+def seed_legacy():
+    import pyotp
+    from django.db import connection, transaction
+    from django.db.migrations.executor import MigrationExecutor
+    from core.security import encrypt_secret
+
+    executor = MigrationExecutor(connection)
+    assert ("core", LEGACY) in executor.loader.applied_migrations
+    assert ("core", MIGRATION) not in executor.loader.applied_migrations
+    history = executor.loader.project_state([("core", LEGACY), ("auth", "0012_alter_user_first_name_max_length")]).apps
+    users = history.get_model("auth", "User").objects
+    models = {name: history.get_model("core", name).objects for name in (
+        "Tenant", "Plan", "Customer", "Membership", "MFADevice", "Invoice", "InvoiceLine",
+        "Payment", "PaymentReversal", "NetworkJob", "IsolationSchedule", "ScheduledIsolation",
+    )}
+    period = date(2026, 11, 1)
+    due = date(2026, 11, 20)
+    with transaction.atomic():
+        for number in (1, 2):
+            tenant = models["Tenant"].create(name=f"ISP Migrasi Fiktif {number}")
+            user = users.create_user(username=f"migration-owner-{number}")
+            models["Membership"].create(user=user, tenant=tenant, role="owner")
+            plan = models["Plan"].create(tenant=tenant, name="Paket Fiktif", speed_mbps=30, price=150000)
+            customer = models["Customer"].create(tenant=tenant, plan=plan, name="Pelanggan Fiktif",
+                code=f"MIG-{number}", username=f"migration-customer-{number}", phone=f"08120023000{number}",
+                address="Alamat fixture", area="Lab")
+            invoice = models["Invoice"].create(tenant=tenant, customer=customer, period=period,
+                due_date=due, customer_name=customer.name, customer_address=customer.address,
+                subtotal=150000, total=150000)
+            models["InvoiceLine"].create(invoice=invoice, description="Layanan fiktif", quantity=1, unit_price=150000)
+            payment = models["Payment"].create(tenant=tenant, invoice=invoice, recorded_by=user,
+                                                amount=25000, event_key=uuid.uuid4())
+            models["PaymentReversal"].create(payment=payment, recorded_by=user, reason="Koreksi fiktif")
+            models["MFADevice"].create(user=user, encrypted_secret=encrypt_secret(pyotp.random_base32()))
+            schedule = models["IsolationSchedule"].create(tenant=tenant)
+            pending = models["NetworkJob"].create(tenant=tenant, customer=customer)
+            models["ScheduledIsolation"].create(schedule=schedule, schedule_version=schedule.version,
+                                                job=pending, invoice=invoice, eligible_on=due)
+            models["NetworkJob"].create(tenant=tenant, customer=customer, status="failed", attempts=3,
+                                        result="Gangguan perangkat simulasi")
+            # Set a sequence high-water mark above the largest ID left in the table.
+            deleted = models["NetworkJob"].create(tenant=tenant, customer=customer)
+            deleted.delete()
+
+
+def exercise_retry():
+    import time
+    from django.contrib.auth import get_user_model
+    from core.models import Invoice, NetworkJob, NetworkJobRetry
+    from core.network_recovery import confirm_retry, review_retry
+
+    owner = get_user_model().objects.get(username="migration-owner-1")
+    failed = NetworkJob.objects.get(tenant=owner.membership.tenant, status="failed")
+    original = NetworkJob.objects.values().get(pk=failed.pk)
+    assert not NetworkJobRetry.objects.exists()
+    token = review_retry(owner, failed.pk, "Perangkat simulasi diperiksa pada latihan migrasi.")
+    replacement, created = confirm_retry(owner, failed.pk, token, time.time(), owner.membership.session_version)
+    replay, added = confirm_retry(owner, failed.pk, token, time.time(), owner.membership.session_version)
+    assert created and not added and replacement.pk == replay.pk
+    assert NetworkJobRetry.objects.get(job=replacement).failed_job_id == failed.pk
+    assert NetworkJob.objects.values().get(pk=failed.pk) == original
+    assert Invoice.objects.get(tenant=owner.membership.tenant).balance == 150000
+
+
+@contextmanager
+def fresh_database(control, report):
+    from psycopg import sql
+
+    name = "tagihnet_upgrade_" + uuid.uuid4().hex
+    control.execute(sql.SQL("CREATE DATABASE {} WITH TEMPLATE template0").format(sql.Identifier(name)))
+    if report["cleanup"] == "not_needed":
+        report["cleanup"] = "passed"
+    try:
+        yield name
+    finally:
+        try:
+            control.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(name)))
+        except Exception:
+            report["cleanup"] = "failed"
+            report["failures"].append("database_cleanup")
+            raise
+
+
+def manage(environ, database, *arguments):
+    subprocess.run([sys.executable, str(ROOT / "manage.py"), *arguments],
+        cwd=ROOT, env={**environ, "TAGIHNET_DB_NAME": database},
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=60)
+
+
+def snapshot(config, name):
+    with connect(config, name) as connection:
+        connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        connection.execute("SET LOCAL TIME ZONE 'UTC'")
+        return snapshot_connection(connection)
+
+
+def verify(environ):
+    report = {"scope": "disposable_postgresql_forward_migration", "from": LEGACY, "to": MIGRATION,
+              "status": "failed", "cleanup": "not_needed", "failures": [], "production_ready": False}
+    phase = "lab_config"
+    try:
+        config = pg_config(environ)
+        if (environ.get("TAGIHNET_DEBUG") != "1" or environ.get("TAGIHNET_SIMULATION") != "1"
+                or config["HOST"] != "127.0.0.1" or config["NAME"] not in LAB_DATABASES):
+            raise ValueError("Use the local PostgreSQL lab or the isolated CI service")
+        with tempfile.TemporaryDirectory(prefix="tagihnet-migration-") as folder:
+            root = Path(folder)
+            env = {name: value for name, value in environ.items()
+                   if name not in {"TAGIHNET_SECRET_KEY", "TAGIHNET_SECRET_KEY_FILE",
+                                   "TAGIHNET_MFA_KEY", "TAGIHNET_MFA_KEY_FILE"}}
+            env.update(DJANGO_SETTINGS_MODULE="config.settings", TAGIHNET_DATA_DIR=str(root / "app"))
+            with connect(config, config["NAME"], autocommit=True) as control, ExitStack() as databases:
+                role = control.execute("SELECT rolsuper,rolcreatedb FROM pg_roles WHERE rolname=current_user").fetchone()
+                if role != (False, True):
+                    raise ValueError("Use a non-superuser lab role with CREATEDB")
+                phase = "legacy_fixture"
+                source = databases.enter_context(fresh_database(control, report))
+                for targets in (("auth",), ("sessions",), ("core", LEGACY)):
+                    manage(env, source, "migrate", *targets, "--noinput", "--verbosity=0")
+                manage(env, source, "shell", "-c",
+                       "from scripts.verify_network_recovery_migration import seed_legacy; seed_legacy()")
+                before = snapshot(config, source)
+                assert "core_networkjobretry" not in before["tables"]
+
+                phase = "encrypted_backup"
+                key_file, archive = root / "key.json", root / "legacy.tnbk"
+                generate_key(key_file)
+                key = read_key(key_file)
+                source_env = {**env, "TAGIHNET_DB_NAME": source}
+                postgres_backup(archive, key, source_env)
+                verify_archive(archive, key)
+
+                phase = "forward_migration"
+                upgraded = databases.enter_context(fresh_database(control, report))
+                postgres_restore(archive, upgraded, key, source_env)
+                assert snapshot(config, upgraded) == before
+                manage(env, upgraded, "migrate", "core", MIGRATION, "--noinput", "--verbosity=0")
+                current = snapshot(config, upgraded)
+                additions = compare_snapshots(before, current, MODELS)
+                with connect(config, upgraded) as connection:
+                    connection.execute("SET TRANSACTION READ ONLY")
+                    check_metadata(connection, additions, MODELS, MIGRATION)
+                manage(env, upgraded, "migrate", "core", MIGRATION, "--noinput", "--verbosity=0")
+                assert snapshot(config, upgraded) == current
+
+                phase = "retry_after_migration"
+                manage(env, upgraded, "shell", "-c",
+                       "from scripts.verify_network_recovery_migration import exercise_retry; exercise_retry()")
+
+                phase = "restore_legacy"
+                fallback = databases.enter_context(fresh_database(control, report))
+                postgres_restore(archive, fallback, key, source_env)
+                assert snapshot(config, source) == snapshot(config, fallback) == before
+                report.update(tables_preserved=len(before["tables"]),
+                    rows_preserved=sum(len(table["rows"]) for table in before["tables"].values()),
+                    sequences_verified=len(before["sequences"]), new_tables=1,
+                    migration_metadata={table: len(ids) for table, ids in additions.items()},
+                    repeat_migration_unchanged=True, retry_replay_passed=True, legacy_archive_restored=True)
+                phase = "cleanup"
+        report["status"] = "passed"
+    except Exception as error:
+        report["failures"].append("migration_" + type(error).__name__)
+        report["failed_phase"] = phase
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    if os.path.lexists(args.output):
+        parser.error("Gunakan nama laporan baru.")
+    result = verify(os.environ)
+    with atomic_output(args.output) as stream:
+        stream.write((json.dumps(result, sort_keys=True, indent=2) + "\n").encode())
+    print(json.dumps(result, sort_keys=True))
+    return int(result["status"] != "passed")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
