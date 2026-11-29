@@ -28,7 +28,9 @@ def retry_locked(function):
                 sqlite_lock = (sqlite_code & 255) in {5, 6} or (state is None and str(exc).lower().startswith(
                     ("database is locked", "database table is locked", "database schema is locked")))
                 retryable = state in {"40001", "40P01", "55P03"} or sqlite_lock
-                if not retryable or attempt == 4:
+                # Rolling back a nested savepoint leaves locks held by its enclosing SQLite transaction.
+                inside_sqlite_transaction = sqlite_lock and transaction.get_connection().in_atomic_block
+                if not retryable or inside_sqlite_transaction or attempt == 4:
                     raise
                 delay = 0.04 * (2 ** attempt)
                 # SQLite readers can both lose the write lock upgrade and otherwise retry in step.

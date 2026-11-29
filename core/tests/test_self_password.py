@@ -2,18 +2,19 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from unittest import skipUnless
 from unittest.mock import patch
 
 import pyotp
 from django.contrib.auth import get_user_model
 from django.contrib.auth.tokens import default_token_generator
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import close_old_connections
+from django.db import OperationalError, close_old_connections, connection
 from django.test import Client, TestCase, TransactionTestCase
 
 from core.bulk_billing import confirm_batch, create_preview, process_batch
 from core.models import AuditEvent, Invoice, MFADevice, Membership
-from core.security import change_own_password, new_recovery_codes, regenerate_codes
+from core.security import change_own_password, matching_step, new_recovery_codes, regenerate_codes
 from .auth_helpers import TEST_TOTP_SECRET, verified_login
 from .test_workflow import fixtures
 
@@ -263,3 +264,14 @@ class OwnPasswordConcurrencyTests(TransactionTestCase):
         self.assertTrue(results[1])
         self.assertEqual(AuditEvent.objects.filter(action="auth.password_changed").count(), int(results[0]))
         self.assertEqual(Membership.objects.get(user=self.user).session_version, self.proof["access_version"] + 1 + int(results[0]))
+
+    @skipUnless(connection.vendor == "sqlite", "SQLite transaction retry behavior")
+    def test_factor_lock_restarts_the_whole_password_change(self):
+        lock = OperationalError("database table is locked")
+        code = pyotp.TOTP(TEST_TOTP_SECRET).now()
+        with (patch("core.security.matching_step", side_effect=[lock, matching_step(TEST_TOTP_SECRET, code, -1)]),
+              patch("core.security.get_user_model", wraps=get_user_model) as read_user):
+            change_own_password(self.user, OLD, NEW, code, **self.proof)
+        self.assertEqual(read_user.call_count, 2)
+        self.assertEqual(AuditEvent.objects.filter(action="auth.password_changed").count(), 1)
+        self.assertEqual(Membership.objects.get(user=self.user).session_version, self.proof["access_version"] + 1)
