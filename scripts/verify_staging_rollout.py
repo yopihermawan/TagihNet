@@ -20,10 +20,12 @@ from scripts.staging_backup import backup
 from scripts.recovery_package import export_package,restore_package
 from scripts.staging_preflight import check
 from scripts.preflight_smoke import wait_healthy
+from scripts.business_backup_fixture import FIXTURE as BUSINESS_FIXTURE
 from verify_staging import verify
 from verify_staging_backup import FIXTURE,fingerprint,port,shell,verify_restored_access
 
 TOKEN_LABEL='io.tagihnet.rollout.token'
+BASE_IMAGE='tagihnet-staging:local'
 
 
 def image_info(reference):
@@ -101,36 +103,50 @@ def session_valid(directory,identity):
         if response.status!=200 or response.url!=base+'/settings/access/':raise AssertionError('Existing target session was lost')
 
 
-def drill(output):
+def drill(output, *, image_id=None):
     output=Path(output)
     if os.path.lexists(output):raise ValueError('Output already exists')
+    if image_id is not None and (not isinstance(image_id,str) or not re.fullmatch('sha256:[a-f0-9]{64}',image_id)):
+        raise ValueError('Use a full local sha256 image ID')
+    reference=image_id or BASE_IMAGE
     token=uuid.uuid4().hex;base_alias='tagihnet-rollout-'+token+':base'
     refs=['tagihnet-rollout-'+token+':candidate','tagihnet-rollout-'+token+':failed']
     report={'version':1,'started_at':datetime.now(timezone.utc).isoformat(),'scope':'disposable_same_schema_rollout',
         'production_ready':False,'status':'failed','cleanup':'pending','failures':[],'stages':[]}
     stacks=[];attempted=[];base_tagged=False;base_id=None
+    phase='base_image'
     with tempfile.TemporaryDirectory(prefix='tagihnet-rollout-') as folder:
         root=Path(folder)
         def fresh(name):
-            directory=root/name;prepare(directory,port());stacks.append(directory);return directory
+            directory=root/name
+            prepare(directory,port());stacks.append(directory)
+            pin_image(directory,base_id)
+            return directory
         try:
-            base_id=image_info('tagihnet-staging:local')['Id'];report['base_image']=base_id
+            base_id=image_info(reference)['Id']
+            if image_id is not None and base_id!=image_id:raise ValueError('Selected image ID differs')
+            report['base_image']=base_id
             docker('tag',base_id,base_alias,capture=True,timeout=15);base_tagged=True
-            for reference,failed in zip(refs,(False,True)):
-                attempted.append(reference)
-                image=build_derivative(root,base_alias,reference,token,failed)
+            phase='derivative_build'
+            for derivative,failed in zip(refs,(False,True)):
+                attempted.append(derivative)
+                image=build_derivative(root,base_alias,derivative,token,failed)
                 report['stages'].append({'image_id':image,'role':'failed' if failed else 'candidate'})
             candidate=owned_image(refs[0],token);bad=owned_image(refs[1],token)
             if len({base_id,candidate,bad})!=3:raise AssertionError('Derivative image IDs must differ')
+            phase='source_verification'
             source=fresh('source');identity=verify(source)
+            assert runtime(source)['Image']==base_id
+            phase='backup_fixture'
             compose(source,'stop','web','network-worker','billing-worker','reminder-worker',capture=True)
-            shell(source,FIXTURE)
+            shell(source,FIXTURE+BUSINESS_FIXTURE)
             keyfile=root/'archive-key.json';generate_key(keyfile);archive=root/'source.tnbk'
             backup(source,archive,read_key(keyfile))
             package=root/'package';keys=root/'keys'
             export_package(archive,keyfile,source/'secrets/mfa-key',package,keys)
+            phase='target_restore'
             target=fresh('candidate-target');restore_package(package,keys,target)
-            pin_image(target,base_id);up(target,capture=True);wait_healthy(target)
+            up(target,capture=True);wait_healthy(target)
             assert held(target)
             target_identity=verify_restored_access(target,identity)
             before=snapshot(target)
@@ -138,10 +154,11 @@ def drill(output):
             counts={name:before['models_and_sequences'][table][0] for name,table in (
                 ('tenants','core_tenant'),('invoices','core_invoice'),('payments','core_payment'),
                 ('reversals','core_paymentreversal'),('photos','core_workphoto'))}
-            assert counts=={'tenants':2,'invoices':1,'payments':2,'reversals':1,'photos':1}
+            assert counts=={'tenants':2,'invoices':3,'payments':2,'reversals':1,'photos':1}
             secrets_before={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in (target/'secrets').iterdir() if p.is_file()}
             source_before=snapshot(source)
 
+            phase='candidate'
             pin_image(target,candidate);up(target,capture=True);wait_healthy(target)
             assert runtime(target)['Image']==candidate and held(target)
             assert snapshot(target)==before
@@ -151,6 +168,7 @@ def drill(output):
             print('PASS: same-schema candidate image actually serves HTTPS; all model/sequence/recorder rows unchanged and existing session survives; workers held.',flush=True)
 
             before=snapshot(target)  # Authenticated GET deliberately updated only its session activity.
+            phase='failed_candidate'
             pin_image(target,bad)
             try:up(target,capture=True,timeout=12)
             except RuntimeError:pass
@@ -159,7 +177,9 @@ def drill(output):
             assert failed_info['Image']==bad and failed_info['State']['ExitCode']==37
             assert held(target) and snapshot(target)==before
             report['failed_candidate_detected']=True
+            report['failed_candidate_exit_code']=failed_info['State']['ExitCode']
 
+            phase='rollback'
             pin_image(target,candidate);up(target,capture=True);wait_healthy(target)
             assert runtime(target)['Image']==candidate and held(target)
             assert snapshot(target)==before
@@ -167,11 +187,13 @@ def drill(output):
             session_valid(target,target_identity)
             assert {p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in (target/'secrets').iterdir() if p.is_file()}==secrets_before
             assert snapshot(source)==source_before
-            assert image_info('tagihnet-staging:local')['Id']==base_id
+            assert image_info(reference)['Id']==base_id
             report.update(rollback_passed=True,workers_held=True,secrets_unchanged=True,source_unchanged=True,
                 integrity={**counts,'balance':149750},status='passed')
             print('PASS: deliberate web failure detected; previous working image restored, data/recorder/sequences/secret files preserved, original target session still valid.',flush=True)
-        except Exception as error:report['failures'].append('probe_'+type(error).__name__)
+        except Exception as error:
+            report['failed_phase']=phase
+            report['failures'].append('probe_'+type(error).__name__)
         finally:
             cleanup_errors=[]
             for directory in reversed(stacks):
@@ -194,9 +216,10 @@ def drill(output):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output',type=Path,required=True)
+    parser.add_argument('--image-id',help='ID SHA-256 lengkap untuk image staging yang sudah tersedia lokal.')
     args=parser.parse_args()
     try:
-        result=drill(args.output)
+        result=drill(args.output,image_id=args.image_id)
         print(json.dumps({'status':result['status'],'cleanup':result['cleanup'],'failures':result['failures'],'production_ready':False}))
         return 0 if result['status']=='passed' else 1
     except Exception as error:parser.exit(1,'Rollout rehearsal refused: '+type(error).__name__+'; no secrets/diagnostic printed.\n')

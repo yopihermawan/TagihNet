@@ -1,6 +1,26 @@
 name: Rehearse local staging image rollback
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/staging-rollout.yml'
+      - 'scripts/verify_staging_rollout.py'
+      - 'scripts/staging_lab.py'
+      - 'scripts/staging_backup.py'
+      - 'scripts/recovery_package.py'
+      - 'scripts/staging_preflight.py'
+      - 'scripts/preflight_smoke.py'
+      - 'scripts/verify_staging.py'
+      - 'scripts/verify_staging_backup.py'
+      - 'scripts/business_backup_fixture.py'
+      - 'Dockerfile.staging'
+      - 'Dockerfile.staging.dockerignore'
+      - 'compose.staging.yaml'
+      - 'deploy/**'
+      - 'requirements.txt'
+      - 'requirements-postgres.txt'
+      - 'requirements-staging.txt'
 permissions:
   contents: read
 jobs:
@@ -15,11 +35,47 @@ jobs:
           cache: pip
       - run: python -m pip install -r requirements-staging.txt
       - run: python -m pip check
-      - run: python scripts/staging_lab.py build
-      - run: python scripts/verify_staging_rollout.py --output data/evidence/staging-rollout-ci.json
+      - name: Build and identify the staging image
+        id: staging_image
+        shell: bash
+        run: |
+          python scripts/staging_lab.py build
+          image_id=$(docker --host=unix:///var/run/docker.sock image inspect tagihnet-staging:local --format '{{.Id}}')
+          [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'id=%s\n' "$image_id" >> "$GITHUB_OUTPUT"
+      - name: Rehearse rollback of the pinned image
+        env:
+          TAGIHNET_ROLLOUT_IMAGE_ID: ${{ steps.staging_image.outputs.id }}
+        run: python scripts/verify_staging_rollout.py --image-id "$TAGIHNET_ROLLOUT_IMAGE_ID" --output data/evidence/staging-rollout-ci.json
+      - name: Summarize the rehearsal
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          path = Path('data/evidence/staging-rollout-ci.json')
+          if not path.is_file():
+              raise SystemExit(0)
+          report = json.loads(path.read_text())
+          details = [f"Result {report['status']} with cleanup {report['cleanup']}."]
+          if report['status'] == 'passed':
+              details.append(f"Startup failure detected with exit code {report['failed_candidate_exit_code']}.")
+              details.append("Rollback preserved the target session, records, sequences, migration recorder and worker hold.")
+          if report.get('failed_phase'):
+              details.append(f"Phase: {report['failed_phase']}.")
+          if report['failures']:
+              details.append(f"Failed checks: {', '.join(report['failures'])}.")
+          level = 'notice' if report['status'] == 'passed' else 'error'
+          print(f"::{level} title=Staging rollback result::{' '.join(details)}")
+          with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a', encoding='utf-8') as summary:
+              summary.write('## Staging rollback\n\n' + '\n\n'.join(details) + '\n')
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: local-staging-rollout
           path: data/evidence/staging-rollout-ci.json
           retention-days: 7
+          if-no-files-found: ignore

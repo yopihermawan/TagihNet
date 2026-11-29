@@ -72,6 +72,24 @@ class StagingRolloutTests(SimpleTestCase):
                 rollout.remove_derivative(reference,token)
             docker.assert_not_called()
 
+    def test_rejects_mutable_or_short_image_references_before_docker(self):
+        for reference in ('tagihnet-staging:local', 'sha256:abcd'):
+            with self.subTest(image=reference), patch.object(rollout, 'docker') as docker:
+                with self.assertRaises(ValueError):
+                    rollout.drill(self.output, image_id=reference)
+                docker.assert_not_called()
+
+    def test_pinned_id_mismatch_stops_before_tagging_or_preparing(self):
+        requested = 'sha256:' + 'd' * 64
+        with (patch.object(rollout, 'image_info', return_value=self.image_info()) as inspect,
+              patch.object(rollout, 'docker') as docker,
+              patch.object(rollout, 'prepare') as prepare):
+            report = rollout.drill(self.output, image_id=requested)
+        inspect.assert_called_once_with(requested)
+        docker.assert_not_called()
+        prepare.assert_not_called()
+        self.assertEqual((report['status'], report['failed_phase']), ('failed', 'base_image'))
+
     def test_replaced_tag_with_wrong_label_is_preserved(self):
         listed=SimpleNamespace(stdout=self.reference+'\n')
         with patch.object(rollout,'docker',return_value=listed) as docker,patch.object(rollout,'image_info',return_value=self.image_info('c'*32)),self.assertRaises(ValueError):
