@@ -67,6 +67,8 @@ Gunakan image staging yang sudah dipin dan database sumber yang sedang berjalan.
 
 `held_recovery` memperkirakan clone web dan database dengan worker tertahan. `compose_load` memakai enam salinan image aplikasi dan dua image pendukung. `extra_bytes_for_estimate` adalah selisih menuju kebutuhan estimasi. `extra_bytes_to_keep_reserve` juga menyisakan cadangan watcher setelah operasi. Field cadangan bernilai `null` bila ambang watcher belum disetel. Kedua hasil masih perlu memperhitungkan overhead dan operasi lain pada host.
 
+Saat image kandidat baru tersedia di runner GitHub, gunakan ukuran tar layer sebelum kompresi dari langkah `Measure staging image footprint` sebagai perkiraan awal ukuran image aplikasi. Tar mencakup header dan padding, sementara pemakaian ruang aktual juga dipengaruhi ukuran blok filesystem dan salinan yang dibuat VFS. Ukur ulang pada host VFS dengan image yang akan dijalankan sebelum memulai pengujian lokal.
+
 Laporan privat bersifat baca-saja terhadap Docker dan staging. Status `estimated` dan exit 0 berarti kedua perhitungan tersedia. Gunakan kolom selisih serta `estimate_issue` untuk menilai kecukupan ruang. Ketika salah satu estimasi tidak tersedia, status `unknown` dan exit 1 mempertahankan kode diagnostiknya. [Periksa kapasitas uji beban](STAGING-LOAD.md#periksa-kapasitas-sebelum-uji)
 
 ## Backup opt-in

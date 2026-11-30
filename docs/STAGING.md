@@ -26,7 +26,7 @@ Pada cloud yang memakai CA proxy sesi, build normal dapat gagal memverifikasi se
 
 Image Python dan PostgreSQL dipatok digest; versi aplikasi dipatok dalam requirements-staging.txt beserta requirements-postgres.txt. Ignore file khusus Dockerfile.staging mencegah masuknya data, `.env*`, Git, test, dokumen dan script host. Dockerfile/Compose development lama dipertahankan.
 
-Image staging memasang paket dengan `pip --no-compile` agar ukuran instalasi paket lebih kecil. Workflow verifikasi mencatat driver dan ukuran image yang dilaporkan Docker, lalu menghitung byte logis serta jumlah file bytecode dalam direktori paket Python dari container baca-saja. Gunakan byte logis paket untuk perbandingan antarhost. Pengujian HTTPS, PostgreSQL, dan pemulihan berjalan setelah pemeriksaan tersebut. [Workflow verifikasi](https://github.com/yopihermawan/TagihNet/actions/workflows/tests.yml)
+Image staging memasang paket dengan `pip --no-compile` agar ukuran instalasi paket lebih kecil. Workflow verifikasi mencatat driver dan ukuran image yang dilaporkan Docker, lalu menghitung byte logis serta jumlah file bytecode dalam direktori paket Python dari container baca-saja. Gunakan byte logis paket untuk perbandingan antarhost. Workflow juga mengukur total byte tar layer sebelum kompresi dan memverifikasi digest setiap layer terhadap konfigurasi image. Pengujian HTTPS, PostgreSQL, dan pemulihan berjalan setelah pengukuran tersebut. [Workflow verifikasi](https://github.com/yopihermawan/TagihNet/actions/workflows/tests.yml)
 
 Untuk pemeriksaan HTTPS lokal, gunakan CA `data/staging/secrets/ca.crt`. Contoh client:
 

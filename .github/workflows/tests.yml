@@ -206,7 +206,20 @@ jobs:
           )
           read -r package_bytes bytecode_files <<< "$footprint"
           [[ "$image_bytes" =~ ^[1-9][0-9]*$ && "$package_bytes" =~ ^[1-9][0-9]*$ && "$bytecode_files" == 0 ]]
-          details="Docker driver ${driver}. Docker image size ${image_bytes} bytes. Python packages ${package_bytes} logical bytes. Installed package bytecode files ${bytecode_files}."
+          archive=$(mktemp "$RUNNER_TEMP/tagihnet-image.XXXXXX")
+          trap 'rm -f -- "$archive"' EXIT
+          docker --host=unix:///var/run/docker.sock image save --output "$archive" "$image_id"
+          layer_report=$(python scripts/docker_image_layer_sizes.py "$archive" --image-id "$image_id")
+          read -r layer_bytes layer_count < <(python - "$layer_report" <<'PY'
+          import json
+          import sys
+
+          report = json.loads(sys.argv[1])
+          print(report['uncompressed_layer_tar_bytes'], report['layer_count'])
+          PY
+          )
+          [[ "$layer_bytes" =~ ^[1-9][0-9]*$ && "$layer_count" =~ ^[1-9][0-9]*$ ]]
+          details="Docker driver ${driver}. Docker image size ${image_bytes} bytes. Python packages ${package_bytes} logical bytes. Installed package bytecode files ${bytecode_files}. Verified ${layer_count} layers at ${layer_bytes} uncompressed tar bytes for ${image_id}."
           printf '%s\n' "::notice title=Staging image footprint::${details}"
           printf '## Staging image footprint\n\n%s\n' "$details" >> "$GITHUB_STEP_SUMMARY"
       - name: Verify portable staging recovery
