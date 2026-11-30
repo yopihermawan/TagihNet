@@ -939,3 +939,9 @@ Pada 30 November 2026 WIB, pembacaan VFS mencatat 1.113,54 MiB tersedia. Ambang 
 | Uji beban Compose penuh | 1.731,59 MiB | −618,06 MiB | 2.154,06 MiB |
 
 Ringkasan Docker saat diperiksa mencatat 307,5 MB pada kategori image reclaimable dan 1,086 MB cache build. Angka tersebut sendiri berada di bawah kekurangan estimasi uji beban. Penyediaan clone penuh tetap perlu ruang untuk volume baru, WAL, file sementara dan overhead. Perintah melaporkan kedua anggaran tanpa membuat container. Ke-73 tes terarah untuk kapasitas, operasi, dan uji beban lulus. Bukti privat tersedia di `data/evidence/staging-capacity-comparison-20261130.json`. [Panduan perbandingan](STAGING-OPERATIONS.md#bandingkan-pemulihan-dan-uji-beban)
+
+## Ukuran image staging dan bytecode paket Python
+
+Pada 30 November 2026 WIB, image yang dipakai staging lokal berukuran 229.310.039 byte menurut Docker. Pembacaan dari container web menemukan 1.498 file bytecode paket Python dengan ukuran logis 16.191.946 byte. Ini menjadi pembanding untuk build kandidat dari Dockerfile yang memasang paket dengan `--no-compile`.
+
+Job staging mengukur ukuran kandidat dari image ID hasil build dan memeriksa jumlah file bytecode paket sebelum verifikasi staging. Rencana kebutuhan ruang Docker tetap memakai ukuran image aktual serta cadangan yang sesuai. [Panduan build staging](STAGING.md#menjalankan)
