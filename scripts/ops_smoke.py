@@ -1,10 +1,12 @@
 """Operations fault injection only on disposable stacks owned by the recovery verifier."""
 import json
+import subprocess
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 from core.backup_archive import generate_key, read_key, verify_archive
-from scripts import staging_ops as ops
+from scripts import staging_lab as lab, staging_ops as ops
 from scripts.staging_lab import compose, docker, manifest, resume_workers
 
 
@@ -142,6 +144,30 @@ def wait_for_resumed_workers(directory, since):
     raise AssertionError('Resumed worker queues did not settle: ' + json.dumps(issues))
 
 
+def verify_partial_resume(directory):
+    start = ('up', '--detach', '--no-build')
+    worker = lab.WORKER_SERVICES[0]
+
+    def start_one_worker(target, *arguments, **options):
+        if target == directory and arguments == (*start, *lab.WORKER_SERVICES):
+            compose(target, *start, worker, **options)
+            assert lab.running_workers(target) == {worker}
+            raise subprocess.CalledProcessError(37, 'fixture worker startup')
+        return compose(target, *arguments, **options)
+
+    with patch.object(lab, 'compose', side_effect=start_one_worker):
+        try:
+            resume_workers(directory, capture=True)
+        except subprocess.CalledProcessError as error:
+            assert error.returncode == 37
+        else:
+            raise AssertionError('Partial worker startup unexpectedly succeeded')
+    report = wait_ok(directory)
+    assert report['workers_held'] and not lab.running_workers(directory)
+    assert report['checks']['https']['status'] == 'ok'
+    print('PASS: a partial worker startup returned the disposable project to hold while HTTPS stayed healthy.', flush=True)
+
+
 def verify_resume(directory, shell):
     assert manifest(directory)['recovery_pending'] is True
     before = resume_state(directory, shell)
@@ -149,6 +175,7 @@ def verify_resume(directory, shell):
     assert before['reminder'] == ['pending', 0, 0] and before['network_audits'] == 0
     assert len(before['network']) == 3 and all(job[1:] == ['pending', 0] for job in before['network'])
 
+    verify_partial_resume(directory)
     since = time.time()
     resume_workers(directory, capture=True)
     wait_for_resumed_workers(directory, since)
@@ -163,4 +190,4 @@ def verify_resume(directory, shell):
     assert resume_state(directory, shell) == after
     print('PASS: explicit resume drained recovered fixture work and repeating it preserved outcomes and the original invoice ledger.', flush=True)
     return {'invoices': after['billing'][2], 'sla_reminders': after['reminder'][1],
-            'network_jobs': len(after['network']), 'repeat_unchanged': True}
+            'network_jobs': len(after['network']), 'partial_start_reheld': True, 'repeat_unchanged': True}

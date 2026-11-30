@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PREPARE_IMAGE = "busybox:1.37.0-glibc@sha256:42a9ff19af33811ee466b24c66384461d37c32dcc28d1d27d49b8aca816bd5ee"
 PG_IMAGE = "postgres:16-bookworm@sha256:e8a07d2c7579b038938cdba6c539e580e5001caf9ea203d397b5cc83e76bd938"
+WORKER_SERVICES = ("network-worker", "billing-worker", "reminder-worker")
 
 
 def docker(*arguments, capture=False, check=True, timeout=None, stage_image=None):
@@ -209,17 +210,43 @@ def _up(directory,capture=False,timeout=120):
     write_manifest(directory,data)
 
 
+def running_workers(directory):
+    services = compose(directory, "ps", "--services", "--filter", "status=running", capture=True, timeout=15)
+    return set(services.stdout.split()).intersection(WORKER_SERVICES)
+
+
+def restore_worker_hold(directory, capture):
+    try:
+        compose(directory, "stop", *WORKER_SERVICES, capture=capture)
+        if running_workers(directory):
+            raise RuntimeError("Sebagian worker proyek masih berjalan.")
+    finally:
+        # A manifest write can fail during fsync after the replacement is already visible.
+        state = manifest(directory)
+        if not state.get("recovery_pending"):
+            write_manifest(directory, {**state, "recovery_pending": True})
+
+
 def resume_workers(directory,capture=False):
     """Explicit host-operator action after restore reconciliation; never runs during restore/up."""
     with operation_lock(directory):
         data=manifest(directory)
         if not data.get("initialized") or data.get("restore_state") in {"preparing","failed"}:
             raise RuntimeError("Staging/restore belum siap untuk worker.")
+        held = bool(data.get("recovery_pending"))
         _up(directory,capture=capture)
-        compose(directory,"up","--detach","--no-build","network-worker","billing-worker","reminder-worker",capture=capture)
-        data=manifest(directory)
-        data["recovery_pending"]=False
-        write_manifest(directory,data)
+        try:
+            compose(directory, "up", "--detach", "--no-build", *WORKER_SERVICES, capture=capture)
+            if held and running_workers(directory) != set(WORKER_SERVICES):
+                raise RuntimeError("Ketiga worker harus berjalan sebelum hold dilepas.")
+            write_manifest(directory, {**manifest(directory), "recovery_pending": False})
+        except (Exception, KeyboardInterrupt):
+            if held:
+                try:
+                    restore_worker_hold(directory, capture)
+                except (Exception, KeyboardInterrupt):
+                    raise RuntimeError("Resume gagal dan hold worker belum terverifikasi. Periksa status proyek sebelum mencoba lagi.") from None
+            raise
 
 
 def main():

@@ -914,3 +914,9 @@ Penerapan kedua menghasilkan nol pembayaran baru. Hash seluruh tabel, sequence, 
 Pada 30 November 2026 WIB, tiga perintah worker simulasi dijalankan masing-masing dua kali dengan `--once` di database PostgreSQL sementara. Fixture memverifikasi satu faktur yang dilacak pada batch terjadwal, satu pengingat SLA simulasi, dan tiga job jaringan yang diproses sekali. Jumlah audit dan ledger tagihan awal sama setelah pengulangan.
 
 Job staging mengulang pemeriksaan menggunakan perintah `resume-workers` pada clone Compose setelah snapshot dan akses diverifikasi. Perintah dipanggil dua kali, dengan pemeriksaan heartbeat dan antrean pada setiap tahap. Laporan `worker_resume` memuat hasil yang dilacak dan status pengulangan. [Panduan worker saat pemulihan](STAGING-RECOVERY.md#tinjau-sebelum-menyalakan-worker)
+
+## Pemulihan hold setelah startup worker parsial
+
+Pada 30 November 2026 WIB, ke-84 tes terarah untuk backup, operasi, dan rollback lulus. Tes mencakup startup parsial, worker yang hilang setelah Compose melaporkan sukses, kegagalan fsync sesudah manifest diganti, penghentian yang belum terverifikasi, serta kegagalan perintah pada proyek yang sudah aktif.
+
+Job staging menyalakan satu worker pada clone sekali pakai, menyuntikkan kegagalan, lalu memeriksa hold dan HTTPS sebelum mencoba ulang. Pemeriksaan hasil memakai referensi job dan audit yang sama untuk memastikan pengulangan aman. [Panduan pemulihan worker](STAGING-RECOVERY.md#tinjau-sebelum-menyalakan-worker)

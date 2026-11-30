@@ -5,12 +5,12 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 from cryptography.fernet import Fernet
 from django.test import SimpleTestCase
 from core.backup_archive import ArchiveError, decrypt_stream, encrypt_stream, generate_key, read_key, verify_archive
 from core.backup_database import postgres_backup_command
-from scripts import staging_backup as stage
+from scripts import staging_backup as stage, staging_lab as lab
 from scripts.staging_lab import operation_lock, up, resume_workers
 
 
@@ -142,6 +142,69 @@ class StagingBackupTests(SimpleTestCase):
         directory=self.target(initialized=True,restore_state='restored',recovery_pending=True)
         volume=subprocess.CompletedProcess([],0,json.dumps([{'Labels':{'com.docker.compose.project':'tagihnet-stage-1234567890'}}]),'')
         with patch('scripts.staging_lab.docker',return_value=volume),patch('scripts.staging_lab.wait_ready'),patch('scripts.staging_lab.compose') as compose:
+            compose.return_value.stdout='\n'.join(lab.WORKER_SERVICES)
             resume_workers(directory)
         self.assertFalse(json.loads((directory/'manifest.json').read_text())['recovery_pending'])
-        self.assertEqual(compose.call_args.args[4:],('network-worker','billing-worker','reminder-worker'))
+        self.assertEqual(compose.call_args_list[-2].args[4:],lab.WORKER_SERVICES)
+
+    def test_partial_resume_stops_only_workers_and_a_retry_can_release_hold(self):
+        directory = self.target(initialized=True, restore_state='restored', recovery_pending=True)
+        failed = subprocess.CalledProcessError(37, ['compose', 'up'])
+        stopped = subprocess.CompletedProcess([], 0, 'web\ndb\n', '')
+        running = subprocess.CompletedProcess([], 0, '\n'.join(lab.WORKER_SERVICES), '')
+        with (patch.object(lab, '_up'), patch.object(lab, 'compose', side_effect=[failed, stopped, stopped, running, running]) as compose):
+            with self.assertRaises(subprocess.CalledProcessError):
+                resume_workers(directory, capture=True)
+            self.assertTrue(lab.manifest(directory)['recovery_pending'])
+            resume_workers(directory, capture=True)
+        self.assertFalse(lab.manifest(directory)['recovery_pending'])
+        self.assertEqual(compose.call_args_list, [
+            call(directory, 'up', '--detach', '--no-build', *lab.WORKER_SERVICES, capture=True),
+            call(directory, 'stop', *lab.WORKER_SERVICES, capture=True),
+            call(directory, 'ps', '--services', '--filter', 'status=running', capture=True, timeout=15),
+            call(directory, 'up', '--detach', '--no-build', *lab.WORKER_SERVICES, capture=True),
+            call(directory, 'ps', '--services', '--filter', 'status=running', capture=True, timeout=15),
+        ])
+
+    def test_resume_keeps_hold_when_compose_reports_success_but_a_worker_is_missing(self):
+        directory = self.target(initialized=True, restore_state='restored', recovery_pending=True)
+        partial = subprocess.CompletedProcess([], 0, 'network-worker\nbilling-worker\n', '')
+        stopped = subprocess.CompletedProcess([], 0, 'web\ndb\n', '')
+        with (patch.object(lab, '_up'), patch.object(lab, 'compose', side_effect=[partial, partial, stopped, stopped]) as compose,
+              self.assertRaisesMessage(RuntimeError, 'Ketiga worker harus berjalan')):
+            resume_workers(directory)
+        self.assertTrue(lab.manifest(directory)['recovery_pending'])
+        self.assertEqual(compose.call_args_list[-2].args[1:], ('stop', *lab.WORKER_SERVICES))
+
+    def test_resume_restores_hold_if_manifest_write_fails_after_replacement(self):
+        directory = self.target(initialized=True, restore_state='restored', recovery_pending=True)
+        running = subprocess.CompletedProcess([], 0, '\n'.join(lab.WORKER_SERVICES), '')
+        stopped = subprocess.CompletedProcess([], 0, '', '')
+        write = lab.write_manifest
+
+        def interrupted_write(path, state):
+            write(path, state)
+            if not state['recovery_pending']:
+                raise OSError('Fixture fsync failed')
+
+        with (patch.object(lab, '_up'), patch.object(lab, 'compose', side_effect=[running, running, stopped, stopped]),
+              patch.object(lab, 'write_manifest', side_effect=interrupted_write), self.assertRaises(OSError)):
+            resume_workers(directory)
+        self.assertTrue(lab.manifest(directory)['recovery_pending'])
+
+    def test_failed_hold_cleanup_reports_uncertainty(self):
+        directory = self.target(initialized=True, restore_state='restored', recovery_pending=True)
+        failed = subprocess.CalledProcessError(37, ['compose'])
+        with (patch.object(lab, '_up'), patch.object(lab, 'compose', side_effect=[failed, failed]),
+              self.assertRaisesMessage(RuntimeError, 'hold worker belum terverifikasi')):
+            resume_workers(directory)
+        self.assertTrue(lab.manifest(directory)['recovery_pending'])
+
+    def test_failed_resume_of_active_project_does_not_stop_running_workers(self):
+        directory = self.target(initialized=True, recovery_pending=False)
+        failed = subprocess.CalledProcessError(37, ['compose', 'up'])
+        with (patch.object(lab, '_up'), patch.object(lab, 'compose', side_effect=failed) as compose,
+              self.assertRaises(subprocess.CalledProcessError)):
+            resume_workers(directory)
+        compose.assert_called_once_with(directory, 'up', '--detach', '--no-build', *lab.WORKER_SERVICES, capture=False)
+        self.assertFalse(lab.manifest(directory)['recovery_pending'])

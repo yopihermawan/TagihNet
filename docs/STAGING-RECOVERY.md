@@ -68,7 +68,9 @@ Sesudah rekonsiliasi, operator host dapat secara eksplisit menjalankan:
 
 Perintah ini memulai ketiga worker dan menghapus hold pada manifest. Up berikutnya mengikuti perilaku normal. Manifest dipublikasikan dengan rename atomik dan fsync. Restore/up/resume tidak boleh dipaksa dengan mengubah flag JSON atau menjalankan compose langsung untuk melewati hold.
 
-Verifier staging menguji pelepasan hold pada clone fiktif setelah pemeriksaan snapshot dan akses selesai. Ia memeriksa faktur yang dipilih dari batch, pengingat SLA simulasi, dan tiga job jaringan beserta upaya pemrosesan serta auditnya. Perintah resume diulang dan hasil yang diperiksa harus tetap cocok, termasuk ledger tagihan awal. Laporan `worker_resume` diterbitkan setelah cleanup. Durasi `service_verified_seconds` tetap berakhir pada pemeriksaan layanan saat worker masih tertahan.
+Saat hold aktif, `resume-workers` memeriksa bahwa ketiga worker berjalan sebelum menyimpan pelepasan hold. Jika startup atau penyimpanan manifest gagal, perintah menghentikan worker proyek dan memeriksa kembali hold. Jika hasil penghentian belum bisa dipastikan, perintah melaporkan bahwa hold perlu diperiksa. Transaksi yang sudah terkomit tetap tercatat. Tinjau ledger dan antrean sebelum mencoba lagi.
+
+Verifier staging menguji pelepasan hold pada clone fiktif setelah pemeriksaan snapshot dan akses selesai. Ia menyalakan satu worker lalu mensimulasikan kegagalan startup dan memeriksa bahwa proyek kembali ke hold dengan HTTPS sehat. Percobaan berikutnya memeriksa faktur dari batch, pengingat SLA simulasi, dan tiga job jaringan beserta upaya pemrosesan serta auditnya. Perintah resume diulang dan hasil yang diperiksa harus tetap cocok, termasuk ledger tagihan awal. Laporan `worker_resume` diterbitkan setelah cleanup. Durasi `service_verified_seconds` tetap berakhir pada pemeriksaan layanan saat worker masih tertahan.
 
 ## Bukti pengujian lokal
 

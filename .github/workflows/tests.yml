@@ -200,7 +200,9 @@ jobs:
               f"{counts['rows']} rows and {counts['sequences']} sequences. Workers held during verification."
           )
           resumed = report['worker_resume']
-          assert resumed == {'invoices': 1, 'sla_reminders': 1, 'network_jobs': 3, 'repeat_unchanged': True}
+          assert resumed == {'invoices': 1, 'sla_reminders': 1, 'network_jobs': 3,
+                             'partial_start_reheld': True, 'repeat_unchanged': True}
+          details += " Partial worker startup returned to hold with HTTPS healthy."
           details += (" Explicit resume completed the tracked invoice, the SLA reminder and three network jobs. "
                       "Repeating resume preserved the original invoice ledger and recorded outcomes. Cleanup passed.")
           print(f"::notice title=Staging recovery timing::{details}")
