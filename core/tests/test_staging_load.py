@@ -74,6 +74,9 @@ class LoadProbeTests(SimpleTestCase):
                 with self.subTest(seconds=seconds,levels=levels),self.assertRaises(ValueError):load.probe('/tmp/never-created-load-report',seconds,levels,p95)
             with self.assertRaises(ValueError):
                 load.probe('/tmp/never-created-load-report', image_id='tagihnet-staging:local')
+            for sustain_seconds in (59, 301, '180'):
+                with self.subTest(sustain_seconds=sustain_seconds), self.assertRaises(ValueError):
+                    load.probe('/tmp/never-created-load-report', sustain_seconds=sustain_seconds)
         prepare.assert_not_called()
         docker.assert_not_called()
 
@@ -190,6 +193,18 @@ class LoadProbeTests(SimpleTestCase):
         result=self.result();self.assertEqual(load.problems(result,2000),[])
         result['stages'][0]['endpoints']['dashboard'].update(p95_ms=2500,failures=1,attempts=2)
         self.assertEqual(load.problems(result,2000),['insufficient_samples','latency_budget','requests_failed'])
+
+    def test_stopping_at_the_request_limit_fails_even_with_healthy_samples(self):
+        client = Mock()
+        client.request.return_value = {'ms': 1, 'error': None}
+        with patch.object(load, 'MAX_SAMPLES_PER_CLIENT', 3):
+            stage = load.run_stage([(client, [('dashboard', '/', b'Ringkasan')])], 180)
+        self.assertEqual(stage['target_seconds'], 180)
+        self.assertEqual(stage['overall']['attempts'], 3)
+        self.assertTrue(stage['sample_limit_reached'])
+        report = self.result()
+        report['stages'] = [stage]
+        self.assertEqual(load.problems(report, 2000), ['sample_limit_reached'])
 
     def test_unavailable_monitor_and_container_restart_fail_gate(self):
         result=self.result();result['monitoring']['samples']=[{'status':'unknown'}]

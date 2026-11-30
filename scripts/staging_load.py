@@ -28,6 +28,7 @@ from verify_staging import verify
 from verify_staging_backup import shell
 
 MAX_BODY=2*1024*1024
+MAX_SAMPLES_PER_CLIENT = 10_000
 CANARY=b'SECOND-TENANT-CANARY'
 LABELS=('dashboard','customers','invoices','profile','report','pdf')
 LOAD_IMAGE = 'tagihnet-staging:local'
@@ -167,14 +168,18 @@ def run_stage(sessions,seconds):
         while time.perf_counter()<started[0]+seconds:
             label,path,marker=endpoints[index%len(endpoints)]
             rows.append({'label':label,**client.request(path,marker)});index+=1
-            if len(rows)>=10000:break
+            if len(rows) >= MAX_SAMPLES_PER_CLIENT:
+                break
         return rows
     with ThreadPoolExecutor(max_workers=len(sessions)) as pool:
         futures=[pool.submit(run,n,client,endpoints) for n,(client,endpoints) in enumerate(sessions)]
         started[0]=time.perf_counter();ready.wait()
-        samples=[row for future in futures for row in future.result()]
+        client_samples = [future.result() for future in futures]
+        samples = [row for rows in client_samples for row in rows]
     elapsed=time.perf_counter()-started[0]
-    return {'concurrency':len(sessions),'duration_seconds':round(elapsed,3),'overall':summary(samples,elapsed),
+    return {'concurrency':len(sessions),'target_seconds':seconds,'duration_seconds':round(elapsed,3),
+            'sample_limit_reached': any(len(rows) >= MAX_SAMPLES_PER_CLIENT for rows in client_samples),
+            'overall':summary(samples,elapsed),
             'endpoints':{name:summary([r for r in samples if r['label']==name],elapsed) for name,_,_ in sessions[0][1]}}
 
 
@@ -255,6 +260,8 @@ class Monitor:
 def problems(report,p95_limit):
     errors=[]
     for stage in report['stages']:
+        if stage.get('sample_limit_reached'):
+            errors.append('sample_limit_reached')
         for label,stats in stage['endpoints'].items():
             if stats['attempts']<3:errors.append('insufficient_samples')
             if stats['failures']:errors.append('requests_failed')
@@ -265,8 +272,10 @@ def problems(report,p95_limit):
     return sorted(set(errors))
 
 
-def validate_options(seconds,levels,p95,*,min_free_mib=None,image_id=None):
+def validate_options(seconds,levels,p95,*,min_free_mib=None,image_id=None,sustain_seconds=None):
     if type(seconds) is not int or not 5<=seconds<=60:raise ValueError('Duration5–60s')
+    if sustain_seconds is not None and (type(sustain_seconds) is not int or not 60 <= sustain_seconds <= 300):
+        raise ValueError('Durasi tahap terakhir harus 60–300 detik.')
     if not 1<=len(levels)<=4 or levels!=sorted(set(levels)) or any(type(n) is not int or not 1<=n<=16 for n in levels):raise ValueError('Concurrency1–16, unique/sorted, max4levels')
     if type(p95) is not int or not 100<=p95<=10000:raise ValueError('P95 budget100–10000ms')
     if min_free_mib is not None and (type(min_free_mib) is not int or min_free_mib < 1):
@@ -327,9 +336,11 @@ def capacity_report(min_free_mib, image_id):
     return {**report, 'status': 'ok', 'issue': None}
 
 
-def probe(output,seconds=20,levels=(1,4,8),p95=2000,*,min_free_mib=None,capacity_only=False,image_id=None,profile='operator'):
+def probe(output,seconds=20,levels=(1,4,8),p95=2000,*,min_free_mib=None,capacity_only=False,image_id=None,
+          profile='operator',sustain_seconds=None):
     levels = list(levels)
-    validate_options(seconds, levels, p95, min_free_mib=min_free_mib, image_id=image_id)
+    validate_options(seconds, levels, p95, min_free_mib=min_free_mib, image_id=image_id,
+                     sustain_seconds=sustain_seconds)
     if profile not in ('operator', 'portal'):
         raise ValueError('Profil uji harus operator atau portal.')
     is_portal = profile == 'portal'
@@ -338,6 +349,8 @@ def probe(output,seconds=20,levels=(1,4,8),p95=2000,*,min_free_mib=None,capacity
     report={'version':1,'started_at':datetime.now(timezone.utc).isoformat(),'profile':'local-https-closed-loop',
             'seconds_per_stage':seconds,'levels':levels,'p95_limit_ms':p95,'fixture':{'customers':500,'initial_invoices':1000,'payments':250,'reversals':25,'other_tenants':1},
             'stages':[],'status':'failed','failures':[],'cleanup':'pending'}
+    if sustain_seconds is not None:
+        report['sustain_seconds'] = sustain_seconds
     if is_portal:
         report.update(profile='portal-https-closed-loop', fixture=portal.FIXTURE_COUNTS.copy())
     try:
@@ -400,7 +413,8 @@ def probe(output,seconds=20,levels=(1,4,8),p95=2000,*,min_free_mib=None,capacity
             wait_ok(directory)
             monitor=Monitor(directory, selected_image);monitor.thread.start();batch_started=None
             for level in levels:
-                if not is_portal and level==levels[-1]:
+                final_stage = level == levels[-1]
+                if not is_portal and final_stage:
                     phase = 'billing_start'
                     fixture(directory,START_BATCH);batch_started=time.monotonic()
                 phase = 'load_stage'
@@ -408,7 +422,8 @@ def probe(output,seconds=20,levels=(1,4,8),p95=2000,*,min_free_mib=None,capacity
                 for index in range(level):
                     cookies, endpoints, forbidden = sessions[index % len(sessions)]
                     clients.append((Client(port, context, cookies, forbidden=forbidden), endpoints))
-                stage=run_stage(clients,seconds)
+                stage_seconds = sustain_seconds if final_stage and sustain_seconds is not None else seconds
+                stage=run_stage(clients,stage_seconds)
                 report['stages'].append(stage)
                 print('LOAD: '+json.dumps({'concurrency':level,**stage['overall']}),flush=True)
             phase = 'billing_integrity'
@@ -456,6 +471,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output',type=Path,default=ROOT/'data/evidence'/('staging-load-'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')+'.json'))
     parser.add_argument('--seconds',type=int,default=20)
+    parser.add_argument('--sustain-seconds', type=int, help='Durasi tahap dengan klien terbanyak, 60–300 detik.')
     parser.add_argument('--levels',type=int,nargs='+',default=[1,4,8])
     parser.add_argument('--p95-ms',type=int,default=2000)
     parser.add_argument('--min-free-mib', type=int, help='Ambang tambahan ruang kosong Docker dalam MiB.')
@@ -465,7 +481,8 @@ def main():
     args=parser.parse_args()
     try:
         result=probe(args.output,args.seconds,args.levels,args.p95_ms,
-                     min_free_mib=args.min_free_mib,capacity_only=args.capacity_only,image_id=args.image_id,profile=args.profile)
+                     min_free_mib=args.min_free_mib,capacity_only=args.capacity_only,image_id=args.image_id,
+                     profile=args.profile,sustain_seconds=args.sustain_seconds)
         print('LOAD RESULT: '+json.dumps({'profile':result['profile'],'status':result['status'],
             'image_id':result['image_id'],'capacity_status':result['capacity']['status'],'failures':result['failures'],
             'cleanup':result['cleanup'],'output':str(args.output)}))

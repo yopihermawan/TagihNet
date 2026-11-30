@@ -51,7 +51,10 @@ jobs:
       - name: Measure the pinned staging image
         env:
           TAGIHNET_LOAD_IMAGE_ID: ${{ steps.staging_image.outputs.id }}
-        run: python scripts/staging_load.py --profile "$TAGIHNET_LOAD_PROFILE" --image-id "$TAGIHNET_LOAD_IMAGE_ID" --output data/evidence/staging-load-ci.json
+        run: >-
+          python scripts/staging_load.py --profile "$TAGIHNET_LOAD_PROFILE"
+          --image-id "$TAGIHNET_LOAD_IMAGE_ID" --sustain-seconds 180
+          --output data/evidence/staging-load-ci.json
       - name: Summarize the load report
         if: always()
         run: |
@@ -84,11 +87,15 @@ jobs:
                              f"{scope['invalid_months']} invalid months rejected.")
           if 'billing_rows_unchanged' in report.get('integrity', {}):
               details.append(f"Billing rows unchanged: {report['integrity']['billing_rows_unchanged']}.")
+          samples = report.get('monitoring', {}).get('samples', [])
+          if samples:
+              healthy = sum(sample['status'] == 'ok' for sample in samples)
+              details.append(f"Monitoring samples healthy: {healthy}/{len(samples)}.")
           print(f"::{level} title={profile} staging load result::{' '.join(details)}")
           rows = [f'## {profile} staging load', '', *details, '']
           if report['stages']:
-              rows.extend(['| Clients | Requests | Failures | P95 (ms) | Worst endpoint P95 (ms) |',
-                           '| ---: | ---: | ---: | ---: | ---: |'])
+              rows.extend(['| Clients | Target (s) | Elapsed (s) | Requests | Failures | P95 (ms) | Worst endpoint P95 (ms) |',
+                           '| ---: | ---: | ---: | ---: | ---: | ---: | ---: |'])
               for stage in report['stages']:
                   stats = stage['overall']
                   endpoints = stage['endpoints']
@@ -96,8 +103,10 @@ jobs:
                                    if value['p95_ms'] is not None), default=None)
                   print(f"::notice title={profile} load with {stage['concurrency']} clients::"
                         f"{stats['attempts']} requests, {stats['failures']} failed, "
-                        f"P95 {stats['p95_ms']} ms, worst endpoint P95 {worst_p95} ms.")
-                  rows.append(f"| {stage['concurrency']} | {stats['attempts']} | {stats['failures']} | "
+                        f"P95 {stats['p95_ms']} ms, worst endpoint P95 {worst_p95} ms. "
+                        f"Target {stage['target_seconds']} s. Elapsed {stage['duration_seconds']} s.")
+                  rows.append(f"| {stage['concurrency']} | {stage['target_seconds']} | {stage['duration_seconds']} | "
+                              f"{stats['attempts']} | {stats['failures']} | "
                               f"{stats['p95_ms']} | {worst_p95} |")
                   for name, values in endpoints.items():
                       p95 = values['p95_ms']

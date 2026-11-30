@@ -13,6 +13,8 @@ Pada cloud dengan proxy CA, opsi build yang sudah diuji tetap `--proxy-ca-file /
 
 Default: tahap20detik pada1,4,8 klien. Opsi `--seconds`5–60, `--levels`1–16 dengan maksimal4 level unik/urut, `--p95-ms`100–10000. Jangan memakai batas baru untuk mengubah hasil gagal menjadi lulus; hasil pembanding perlu menyebut konfigurasi. Budget awal yang dipakai checkpoint ini adalah p95 maksimal2000ms **pada setiap endpoint di setiap tahap**, nol kegagalan dan minimal3 sampel per endpoint. Latensi seluruh percobaan termasuk timeout/kegagalan dihitung; sampel kosong bernilai null, bukan nol. Exit0 hanya jika seluruh gate dan cleanup lulus.
 
+Opsi `--sustain-seconds` menerima 60–300 detik untuk tahap dengan klien terbanyak. Workflow GitHub menggunakan 180 detik pada 8 klien setelah dua tahap 20 detik pada 1 dan 4 klien. Laporan mencatat durasi target dan waktu aktual setiap tahap. Jika satu klien mencapai batas 10.000 sampel, hasil gagal dengan kode `sample_limit_reached` karena pengukuran dapat berhenti sebelum durasi target.
+
 ### Periksa kapasitas sebelum uji
 
 ```bash
