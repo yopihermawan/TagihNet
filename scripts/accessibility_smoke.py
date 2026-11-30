@@ -164,6 +164,58 @@ def check_theme_state(page, base):
     assert name == 'Mode gelap' and properties.get('pressed') in ('true', True)
 
 
+def check_offline_form(page, base, scan):
+    page.set_viewport_size({'width': 360, 'height': 900})
+    form_url = base + '/customers/new/'
+    page.goto(form_url)
+    name = 'Pelanggan Uji Offline'
+    fields = {'id_name': name, 'id_phone': '081277700119', 'id_username': 'uji-offline',
+              'id_area': 'Wilayah uji', 'id_address': 'Alamat fiktif uji offline'}
+    for field, value in fields.items():
+        page.locator('#' + field).fill(value)
+    plan = page.locator('#id_plan').select_option(index=1)[0]
+    notice = page.locator('#offline-notice')
+    expect(notice).to_have_text('')
+    role, _, _, properties = ax_node(page, '#offline-notice')
+    assert role == 'status' and properties.get('live') == 'polite' and properties.get('atomic') is True
+    submit = page.get_by_role('button', name='Simpan', exact=True)
+    posts = []
+
+    def track_request(request):
+        if request.method == 'POST' and request.url == form_url:
+            posts.append(request.method)
+
+    page.on('request', track_request)
+    try:
+        page.context.set_offline(True)
+        expect(notice).to_have_text('Koneksi terputus. Periksa jaringan sebelum mengirim formulir.')
+        expect(notice).not_to_have_class(re.compile(r'\bvisually-hidden\b'))
+        submit.focus()
+        page.keyboard.press('Enter')
+        expect(notice).to_have_text('Formulir belum dikirim. Sambungkan kembali jaringan, lalu coba lagi.')
+        expect(submit).to_be_enabled()
+        expect(submit).to_be_focused()
+        scan('customer_form_offline')
+
+        page.context.set_offline(False)
+        expect(notice).to_have_text('Koneksi terdeteksi kembali.')
+        expect(notice).to_have_class(re.compile(r'\bvisually-hidden\b'))
+        assert ax_node(page, '#offline-notice')[0] == 'status'
+        expect(page).to_have_url(form_url)
+        assert not posts
+        for field, value in fields.items():
+            expect(page.locator('#' + field)).to_have_value(value)
+        expect(page.locator('#id_plan')).to_have_value(plan)
+
+        with page.expect_response(lambda response: response.url == form_url and response.request.method == 'POST') as posted:
+            page.keyboard.press('Enter')
+        assert posted.value.status == 302 and len(posts) == 1
+        expect(page.get_by_role('heading', name=name, exact=True)).to_be_visible()
+    finally:
+        page.context.set_offline(False)
+        page.remove_listener('request', track_request)
+
+
 def run(options):
     axe = options.axe.read_text()
     if os.path.lexists(options.output):
@@ -365,6 +417,8 @@ Payment.objects.filter(pk__in=[*posted, corrected.pk]).update(created_at=datetim
                     accessibility_tree.append(f'{layout}_menu_status')
                 check_theme_state(page, base)
                 accessibility_tree.append('theme_toggle_state')
+                check_offline_form(page, base, scan)
+                accessibility_tree.append('offline_form_status_and_manual_retry')
                 challenge = browser.new_context().new_page()
                 challenge.goto(base + '/login/')
                 submit_login(challenge, password)

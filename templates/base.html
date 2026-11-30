@@ -23,5 +23,5 @@
 {% block content %}{% endblock %}
 </main>
 {% if user.is_authenticated and member %}<footer class="app-footer"><span>© {% now 'Y' %} TagihNet</span><span>Billing rapi, jaringan terkendali. <span class="dot"></span> Asia/Jakarta · WIB</span></footer>{% endif %}</div>
-<div id="offline-notice" class="offline-notice" role="status" hidden>Koneksi terputus. Periksa jaringan sebelum mengirim ulang formulir.</div>
+<div id="offline-notice" class="offline-notice visually-hidden" role="status" aria-atomic="true"></div>
 </body></html>

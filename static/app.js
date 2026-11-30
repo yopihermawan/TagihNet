@@ -119,8 +119,29 @@ document.querySelectorAll('[data-confirm]').forEach(button => {
     if (!window.confirm(button.dataset.confirm)) event.preventDefault();
   });
 });
+const connectionNotice = document.querySelector('#offline-notice');
+let wasOnline = true;
+function updateConnection() {
+  const online = navigator.onLine;
+  if (online === wasOnline) return;
+  wasOnline = online;
+  connectionNotice.classList.toggle('visually-hidden', online);
+  connectionNotice.textContent = online
+    ? 'Koneksi terdeteksi kembali.'
+    : 'Koneksi terputus. Periksa jaringan sebelum mengirim formulir.';
+}
+window.addEventListener('online', updateConnection);
+window.addEventListener('offline', updateConnection);
+window.addEventListener('pageshow', updateConnection);
+updateConnection();
 document.querySelectorAll('form').forEach(form => {
   form.addEventListener('submit', (event) => {
+    if (!navigator.onLine) {
+      event.preventDefault();
+      updateConnection();
+      connectionNotice.textContent = 'Formulir belum dikirim. Sambungkan kembali jaringan, lalu coba lagi.';
+      return;
+    }
     if (event.submitter?.name) {
       const action = document.createElement('input');
       action.type = 'hidden';
@@ -135,10 +156,6 @@ document.querySelectorAll('form').forEach(form => {
     });
   });
 });
-const updateConnection = () => { document.querySelector('#offline-notice').hidden = navigator.onLine; };
-window.addEventListener('online', updateConnection);
-window.addEventListener('offline', updateConnection);
-updateConnection();
 if (location.pathname === '/customers/') {
   const listURL = location.pathname + location.search;
   try {
