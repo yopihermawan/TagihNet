@@ -183,6 +183,7 @@ jobs:
           image_id=$(docker --host=unix:///var/run/docker.sock image inspect tagihnet-staging:local --format '{{.Id}}')
           [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
           image_bytes=$(docker --host=unix:///var/run/docker.sock image inspect "$image_id" --format '{{.Size}}')
+          diff_ids=$(docker --host=unix:///var/run/docker.sock image inspect "$image_id" --format '{{json .RootFS.Layers}}')
           driver=$(docker --host=unix:///var/run/docker.sock info --format '{{.Driver}}')
           footprint=$(
             docker --host=unix:///var/run/docker.sock run --rm -i --network none --read-only \
@@ -208,8 +209,14 @@ jobs:
           [[ "$image_bytes" =~ ^[1-9][0-9]*$ && "$package_bytes" =~ ^[1-9][0-9]*$ && "$bytecode_files" == 0 ]]
           archive=$(mktemp "$RUNNER_TEMP/tagihnet-image.XXXXXX")
           trap 'rm -f -- "$archive"' EXIT
-          docker --host=unix:///var/run/docker.sock image save --output "$archive" "$image_id"
-          layer_report=$(python scripts/docker_image_layer_sizes.py "$archive" --image-id "$image_id")
+          if ! docker --host=unix:///var/run/docker.sock image save --output "$archive" "$image_id"; then
+            printf '%s\n' '::error title=Staging image footprint::Docker image export failed.'
+            exit 1
+          fi
+          if ! layer_report=$(python scripts/docker_image_layer_sizes.py "$archive" --diff-ids "$diff_ids" 2>&1); then
+            printf '%s\n' "::error title=Staging image footprint::${layer_report}"
+            exit 1
+          fi
           read -r layer_bytes layer_count < <(python - "$layer_report" <<'PY'
           import json
           import sys

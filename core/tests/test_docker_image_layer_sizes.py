@@ -43,21 +43,21 @@ class DockerImageLayerSizeTests(SimpleTestCase):
                 add_file(archive, name, data)
             add_file(archive, 'config.json', config)
             add_file(archive, 'manifest.json', metadata)
-        return digest(config)
 
     def test_counts_plain_and_gzip_layers_using_verified_uncompressed_bytes(self):
         plain = layer(b'plain layer data')
         raw = layer(b'compressed layer data' * 100)
-        image = self.export([plain, gzip.compress(raw)], [digest(plain), digest(raw)])
-        self.assertEqual(measure(self.archive, image), {
-            'image_id': image,
+        diff_ids = [digest(plain), digest(raw)]
+        self.export([plain, gzip.compress(raw)], diff_ids)
+        self.assertEqual(measure(self.archive, diff_ids), {
             'layer_count': 2,
             'uncompressed_layer_tar_bytes': len(plain) + len(raw),
         })
 
-    def test_rejects_digest_mismatch_and_another_image_id(self):
-        image = self.export([gzip.compress(b'actual')], [digest(b'expected')])
+    def test_rejects_digest_mismatch_and_another_layer_list(self):
+        diff_ids = [digest(layer(b'expected'))]
+        self.export([gzip.compress(layer(b'actual'))], diff_ids)
         with self.assertRaisesMessage(ValueError, 'Layer does not match its uncompressed digest'):
-            measure(self.archive, image)
+            measure(self.archive, diff_ids)
         with self.assertRaisesMessage(ValueError, 'Expected one manifest entry'):
-            measure(self.archive, digest(b'another image'))
+            measure(self.archive, [digest(layer(b'another image'))])
