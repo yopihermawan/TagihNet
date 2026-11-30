@@ -920,3 +920,11 @@ Job staging mengulang pemeriksaan menggunakan perintah `resume-workers` pada clo
 Pada 30 November 2026 WIB, ke-84 tes terarah untuk backup, operasi, dan rollback lulus. Tes mencakup startup parsial, worker yang hilang setelah Compose melaporkan sukses, kegagalan fsync sesudah manifest diganti, penghentian yang belum terverifikasi, serta kegagalan perintah pada proyek yang sudah aktif.
 
 Job staging menyalakan satu worker pada clone sekali pakai, menyuntikkan kegagalan, lalu memeriksa hold dan HTTPS sebelum mencoba ulang. Pemeriksaan hasil memakai referensi job dan audit yang sama untuk memastikan pengulangan aman. [Panduan pemulihan worker](STAGING-RECOVERY.md#tinjau-sebelum-menyalakan-worker)
+
+## Pemulihan backup berkala 30 November
+
+Watcher berhasil menyiapkan backup pada 30 November 2026 sekitar pukul 17.51 WIB. Pasangan kustodi lokal yang baru melengkapi cakupan menjadi 22 dari 22 arsip, termasuk ketujuh arsip yang dipertahankan dalam simulasi tujuh hari dengan minimal tiga arsip terbaru. Simulasi menandai 15 arsip untuk ditinjau dan nol arsip yang memerlukan pasangan lokal.
+
+Restore PostgreSQL cocok dengan sumber pada 62 tabel, 327 baris, metadata kolom, dan 57 sequence. Bukti sumber diterbitkan dan diverifikasi dari salinan paket, kunci, dan bukti di direktori penerima sementara. Latihan penerima memerlukan 0,722 detik, termasuk impor SQL 0,523 detik. Arsip berusia sekitar 21 menit dan memuat nol record MFA. HTTPS staging dan clone sehat dengan hold aktif pada clone. Ruang Docker sekitar 1.114 MiB, di bawah ambang watcher 1.536 MiB.
+
+Laporan privat tersedia di `data/evidence/watcher-monitored-restore-20261130.json`, `data/evidence/watcher-received-restore-20261130.json`, dan `data/evidence/retention-after-watcher-custody-20261130.json`. [Panduan verifikasi penerima](RECOVERY-HANDOFF.md#bukti-pemulihan-untuk-penerima)

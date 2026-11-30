@@ -44,7 +44,7 @@ Nomor kriteria mengikuti brief awal. Istilah **Simulasi** menunjukkan alur yang 
 | Pembayaran | Penyedia gateway, akun sandbox, identitas merchant dan webhook sesuai dokumentasi resmi | Tanda tangan, order dan nominal benar, replay dan kejadian tidak berurutan aman, ledger serta aktivasi cocok |
 | Jaringan | Lab MikroTik/RADIUS yang diizinkan, akses privat dan akun dengan hak minimum | Sesi sebelum/sesudah isolir dan aktivasi, polling, IPv4/IPv6 laboratorium dan rekonsiliasi antrean |
 | Pengiriman | Penyedia SMTP dan kanal pemberitahuan yang dipilih | Reset lewat STARTTLS loopback lulus. Verifikasi penyedia memerlukan akun sandbox, domain pengirim, dan pengujian kanal nyata |
-| Operasi | Penyimpanan backup terpisah, aturan retensi, pemantauan dari host lain, dan anggaran kapasitas | Seluruh 21 arsip dalam inventaris 29 November memiliki pasangan lokal yang cocok. Restore dari kustodi lokal lulus dan waktu pemulihan lab terukur. Verifikasi media offsite, pemulihan layanan, beban, failover, dan audit independen memakai target produksi |
+| Operasi | Penyimpanan backup terpisah, aturan retensi, pemantauan dari host lain, dan anggaran kapasitas | Seluruh 22 arsip dalam inventaris 30 November memiliki pasangan lokal yang cocok. Backup terpantau terbaru lulus verifikasi dari salinan penerima. Verifikasi media offsite, pemulihan layanan, beban, failover, dan audit independen memakai target produksi |
 
 [Pemeriksaan konfigurasi target produksi](RELEASE-RUNBOOK.md#pemeriksaan-konfigurasi-target-produksi)
 
@@ -59,3 +59,5 @@ Uji beban Compose pada runner GitHub lulus pada 28 November 2026 WIB. Seluruh 1.
 Latihan rollback dengan skema yang sama lulus pada runner GitHub pada 29 November 2026 WIB. Kegagalan startup terdeteksi, kandidat normal dipulihkan, sesi dan data target cocok, dan proyek sementara dibersihkan. [Hasil latihan rollback](STAGING-ROLLOUT.md#hasil-di-runner-github)
 
 Latihan migrasi PostgreSQL `0017` ke `0018` lulus di lab lokal dan GitHub Actions. Pemeriksaan mencocokkan 61 tabel, 345 baris, dan 56 sequence lama sesuai perubahan metadata yang diharapkan. Backup sebelum migrasi berhasil dipulihkan kembali ke skema `0017`. [Hasil latihan migrasi](TEST-REPORT.md#latihan-migrasi-postgresql-0017-ke-0018)
+
+Backup berkala 30 November pukul 17.51 WIB lulus perbandingan dengan sumber dan verifikasi dari salinan penerima pada 62 tabel, 327 baris, serta 57 sequence. Pemeriksaan pemulihan mencatat sekitar 1.114 MiB ruang Docker tersedia. Peringatan kapasitas masih aktif dengan ambang 1.536 MiB, dan estimasi image uji beban Compose penuh mencapai 1.732 MiB. [Bukti backup berkala](TEST-REPORT.md#pemulihan-backup-berkala-30-november)
