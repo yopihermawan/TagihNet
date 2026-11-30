@@ -23,13 +23,15 @@ Input adalah observasi UI pada brief. Tidak dilakukan akses ulang demo KelolaNet
 
 ## Aksesibilitas dan pemeriksaan responsif
 
-HTML memakai landmark/label form, skip link, error form framework, status live, fokus terlihat, keyboard login, tombol password dengan aria-pressed, serta navigasi mobile dengan inert saat tertutup dan Escape kembali ke pemicu. Konfirmasi sensitif memakai dialog native browser. Status selalu memiliki teks. Mobile tombol utama sekitar 44 px. Tidak ada klaim pengujian screen-reader atau sertifikasi WCAG lengkap.
+HTML memakai landmark/label form, skip link, ringkasan kesalahan formulir, status live, fokus terlihat, keyboard login, tombol password dengan aria-pressed, serta navigasi mobile dengan inert saat tertutup dan Escape kembali ke pemicu. Konfirmasi sensitif memakai dialog native browser. Status selalu memiliki teks. Mobile tombol utama sekitar 44 px.
 
 Browser smoke memeriksa luapan horizontal seluruh halaman pada empat viewport untuk dashboard, pelanggan, faktur, jaringan, dan setelan. Tabel kompleks menggunakan scroll lokal dengan petunjuk mobile dan sticky action. Kondisi empty/filter diuji di backend dan browser.
 
 Saat browser mendeteksi koneksi putus, formulir mempertahankan isian dan fokus pengguna. Pesan menyatakan bahwa formulir belum dikirim. Area status tetap ada di pohon aksesibilitas dan mengumumkan perubahan koneksi secara `polite`. Setelah browser mendeteksi koneksi kembali, pengguna dapat mengirim formulir secara manual. Pengujian Chromium memeriksa status, fokus keyboard, isian, dan satu POST ketika pengguna mencoba lagi.
 
-Target WCAG 2.2 AA memerlukan audit lanjutan semua pasangan kontras, zoom/reflow, screen reader, keyboard lengkap, forced colors, dan alur error. Warna utama teal `#0F766E` pada putih mempunyai kontras memadai untuk teks normal; itu tidak membuktikan semua komponen lulus. Loading network lambat, peta provider gagal, dan perangkat sentuh nyata belum diuji secara menyeluruh.
+Pada 1 Desember 2026 WIB, Orca 48.1 dan Chromium desktop diuji pada layar virtual Debian dengan data fiktif. Speech Dispatcher dan eSpeak NG menghasilkan audio untuk label username, koneksi putus, formulir yang tertahan, koneksi kembali, dan pesan login gagal. Pesan login menyebut username atau kata sandi secara generik.
+
+Audit WCAG 2.2 AA masih memerlukan pengujian lebih luas pada pembaca layar lain, zoom, forced colors, dan perangkat sentuh. Kondisi jaringan lambat dan kegagalan penyedia peta juga masih perlu diperiksa.
 
 ## Checkpoint akses
 

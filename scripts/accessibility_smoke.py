@@ -321,6 +321,7 @@ Payment.objects.filter(pk__in=[*posted, corrected.pk]).update(created_at=datetim
                         scan('login')
                 submit_login(page, 'Sandi-uji-yang-sengaja-salah!')
                 check_error_focus(page)
+                expect(page.locator('[data-form-error-summary]')).to_contain_text('Username atau kata sandi salah.')
                 accessibility_tree.append('login_error')
                 scan('login_error')
                 submit_login(page, password)
