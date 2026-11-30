@@ -942,6 +942,6 @@ Ringkasan Docker saat diperiksa mencatat 307,5 MB pada kategori image reclaimabl
 
 ## Ukuran image staging dan bytecode paket Python
 
-Pada 30 November 2026 WIB, image yang dipakai staging lokal berukuran 229.310.039 byte menurut Docker. Pembacaan dari container web menemukan 1.498 file bytecode paket Python dengan ukuran logis 16.191.946 byte. Ini menjadi pembanding untuk build kandidat dari Dockerfile yang memasang paket dengan `--no-compile`.
+Pada 30 November 2026 WIB, image yang dipakai staging lokal berukuran 229.310.039 byte menurut Docker VFS. Pembacaan dari container web menemukan 109.510.731 byte logis paket Python, termasuk 1.498 file bytecode dengan ukuran 16.191.946 byte. Pembacaan direktori itu menjadi pembanding lintas host untuk build kandidat yang memasang paket dengan `--no-compile`.
 
-Job staging mengukur ukuran kandidat dari image ID hasil build dan memeriksa jumlah file bytecode paket sebelum verifikasi staging. Rencana kebutuhan ruang Docker tetap memakai ukuran image aktual serta cadangan yang sesuai. [Panduan build staging](STAGING.md#menjalankan)
+Job staging mencatat driver, ukuran Docker kandidat, byte logis paket, dan jumlah file bytecode. Perencanaan VFS menggunakan hasil pengukuran image pada driver yang sama dengan host tujuan serta cadangan yang sesuai. [Panduan build staging](STAGING.md#menjalankan)

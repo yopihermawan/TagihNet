@@ -183,18 +183,30 @@ jobs:
           image_id=$(docker --host=unix:///var/run/docker.sock image inspect tagihnet-staging:local --format '{{.Id}}')
           [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
           image_bytes=$(docker --host=unix:///var/run/docker.sock image inspect "$image_id" --format '{{.Size}}')
-          bytecode_files=$(
+          driver=$(docker --host=unix:///var/run/docker.sock info --format '{{.Driver}}')
+          footprint=$(
             docker --host=unix:///var/run/docker.sock run --rm -i --network none --read-only \
               --entrypoint python "$image_id" - <<'PY'
+          import os
           import sysconfig
           from pathlib import Path
 
           packages = Path(sysconfig.get_path('purelib'))
-          print(sum(1 for path in packages.rglob('*.pyc') if path.is_file()))
+          logical_bytes = 0
+          bytecode_files = 0
+          for directory, _, files in os.walk(packages, followlinks=False):
+              for name in files:
+                  path = Path(directory) / name
+                  if path.is_symlink():
+                      continue
+                  logical_bytes += path.stat().st_size
+                  bytecode_files += path.suffix == '.pyc'
+          print(logical_bytes, bytecode_files)
           PY
           )
-          [[ "$image_bytes" =~ ^[1-9][0-9]*$ && "$bytecode_files" == 0 ]]
-          details="Image size ${image_bytes} bytes. Installed package bytecode files ${bytecode_files}."
+          read -r package_bytes bytecode_files <<< "$footprint"
+          [[ "$image_bytes" =~ ^[1-9][0-9]*$ && "$package_bytes" =~ ^[1-9][0-9]*$ && "$bytecode_files" == 0 ]]
+          details="Docker driver ${driver}. Docker image size ${image_bytes} bytes. Python packages ${package_bytes} logical bytes. Installed package bytecode files ${bytecode_files}."
           printf '%s\n' "::notice title=Staging image footprint::${details}"
           printf '## Staging image footprint\n\n%s\n' "$details" >> "$GITHUB_STEP_SUMMARY"
       - name: Verify portable staging recovery
