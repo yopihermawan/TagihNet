@@ -928,3 +928,14 @@ Watcher berhasil menyiapkan backup pada 30 November 2026 sekitar pukul 17.51 WIB
 Restore PostgreSQL cocok dengan sumber pada 62 tabel, 327 baris, metadata kolom, dan 57 sequence. Bukti sumber diterbitkan dan diverifikasi dari salinan paket, kunci, dan bukti di direktori penerima sementara. Latihan penerima memerlukan 0,722 detik, termasuk impor SQL 0,523 detik. Arsip berusia sekitar 21 menit dan memuat nol record MFA. HTTPS staging dan clone sehat dengan hold aktif pada clone. Ruang Docker sekitar 1.114 MiB, di bawah ambang watcher 1.536 MiB.
 
 Laporan privat tersedia di `data/evidence/watcher-monitored-restore-20261130.json`, `data/evidence/watcher-received-restore-20261130.json`, dan `data/evidence/retention-after-watcher-custody-20261130.json`. [Panduan verifikasi penerima](RECOVERY-HANDOFF.md#bukti-pemulihan-untuk-penerima)
+
+## Perbandingan kapasitas Docker 30 November
+
+Pada 30 November 2026 WIB, pembacaan VFS mencatat 1.113,54 MiB tersedia. Ambang watcher adalah 1.536 MiB. Estimasi berikut memakai image staging yang dipin dan ukuran volume PostgreSQL sumber untuk clone pemulihan.
+
+| Skenario | Estimasi pemakaian | Sisa setelah estimasi | Tambahan untuk mempertahankan cadangan |
+| --- | ---: | ---: | ---: |
+| Clone pemulihan dengan worker tertahan | 922,97 MiB | 190,56 MiB | 1.345,44 MiB |
+| Uji beban Compose penuh | 1.731,59 MiB | −618,06 MiB | 2.154,06 MiB |
+
+Ringkasan Docker saat diperiksa mencatat 307,5 MB pada kategori image reclaimable dan 1,086 MB cache build. Angka tersebut sendiri berada di bawah kekurangan estimasi uji beban. Penyediaan clone penuh tetap perlu ruang untuk volume baru, WAL, file sementara dan overhead. Perintah melaporkan kedua anggaran tanpa membuat container. Ke-73 tes terarah untuk kapasitas, operasi, dan uji beban lulus. Bukti privat tersedia di `data/evidence/staging-capacity-comparison-20261130.json`. [Panduan perbandingan](STAGING-OPERATIONS.md#bandingkan-pemulihan-dan-uji-beban)

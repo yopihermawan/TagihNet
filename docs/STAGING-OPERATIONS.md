@@ -57,6 +57,18 @@ Laporan `recovery_plan` membandingkan ruang yang tersedia pada filesystem Docker
 
 Sisakan ruang tambahan untuk file sementara, WAL, log, dan overhead driver. Besarnya bisa berbeda menurut ukuran arsip, kondisi volume dan host. Estimasi yang muat masih perlu dibuktikan dengan latihan restore. Perintah hanya membaca kapasitas dan tidak memulai container atau mengubah jadwal backup.
 
+### Bandingkan pemulihan dan uji beban
+
+Gunakan image staging yang sudah dipin dan database sumber yang sedang berjalan. Perintah ini membaca dua estimasi yang sudah tersedia dan menghitung tambahan ruang berdasarkan ambang watcher saat ini.
+
+```bash
+.venv/bin/python scripts/staging_capacity_plan.py --directory data/staging --output data/evidence/staging-capacity-baru.json
+```
+
+`held_recovery` memperkirakan clone web dan database dengan worker tertahan. `compose_load` memakai enam salinan image aplikasi dan dua image pendukung. `extra_bytes_for_estimate` adalah selisih menuju kebutuhan estimasi. `extra_bytes_to_keep_reserve` juga menyisakan cadangan watcher setelah operasi. Field cadangan bernilai `null` bila ambang watcher belum disetel. Kedua hasil masih perlu memperhitungkan overhead dan operasi lain pada host.
+
+Laporan privat bersifat baca-saja terhadap Docker dan staging. Status `estimated` dan exit 0 berarti kedua perhitungan tersedia. Gunakan kolom selisih serta `estimate_issue` untuk menilai kecukupan ruang. Ketika salah satu estimasi tidak tersedia, status `unknown` dan exit 1 mempertahankan kode diagnostiknya. [Periksa kapasitas uji beban](STAGING-LOAD.md#periksa-kapasitas-sebelum-uji)
+
 ## Backup opt-in
 
 Key harus sudah ada, valid dan privat0400/0600. Jangan mengganti key lama; pembuatan key untuk proyek baru mengikuti panduan recovery. Contoh source yang telah memiliki key:
