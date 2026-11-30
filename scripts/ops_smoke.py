@@ -5,7 +5,7 @@ from pathlib import Path
 
 from core.backup_archive import generate_key, read_key, verify_archive
 from scripts import staging_ops as ops
-from scripts.staging_lab import compose, docker
+from scripts.staging_lab import compose, docker, manifest, resume_workers
 
 
 def wait_ok(directory,timeout=20):
@@ -88,3 +88,79 @@ def verify_recovery(directory):
     assert all(report['checks'][name]['status']=='held' for name in ops.WORKERS)
     assert not (directory/'ops/backup.json').exists()
     print('PASS: recovered stack reports held workers without starting them, querying only aggregate counters; backups remain opt-in.',flush=True)
+
+
+RESUME_STATE = '''
+import json
+from django.conf import settings
+from django.db import connection, transaction
+from core.billing_scheduler import next_month
+from core.models import AuditEvent, BillingScheduleRun, Invoice, NetworkJob, PaymentReversal, Reminder
+
+assert settings.SIMULATION
+with transaction.atomic():
+    with connection.cursor() as cursor:
+        cursor.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+    invoice = Invoice.objects.filter(customer__username='restore-1').earliest('period')
+    run = BillingScheduleRun.objects.get(schedule__tenant_id=invoice.tenant_id, period=next_month(invoice.period))
+    batch = run.batch
+    item = batch.items.get(customer=invoice.customer)
+    reminder = Reminder.objects.get(kind='sla', ticket__customer=invoice.customer)
+    audits = AuditEvent.objects.filter(tenant_id=invoice.tenant_id)
+    result = {
+        'billing': [batch.status, item.status, Invoice.objects.filter(customer=invoice.customer, period=batch.period).count(),
+                    audits.filter(action='invoice.issued', target=str(item.invoice_id), correlation_id=batch.correlation_id).count(),
+                    audits.filter(action='billing.completed', target=str(batch.pk)).count()],
+        'network': list(NetworkJob.objects.filter(customer=invoice.customer).order_by('pk').values_list('pk', 'status', 'attempts')),
+        'network_audits': audits.filter(action='network.confirmed', target=str(invoice.customer_id)).count(),
+        'reminder': [reminder.status, reminder.attempts, audits.filter(action='reminder.simulated', target=str(reminder.pk)).count()],
+        'ledger': [invoice.balance, list(invoice.payments.order_by('pk').values_list('pk', 'amount')),
+                   list(PaymentReversal.objects.filter(payment__invoice=invoice).order_by('pk').values_list('pk', 'payment_id'))],
+    }
+print('RESUME_STATE:'+json.dumps(result))
+'''
+
+
+def resume_state(directory, shell):
+    return json.loads(next(line.removeprefix('RESUME_STATE:') for line in shell(directory, RESUME_STATE).splitlines()
+                           if line.startswith('RESUME_STATE:')))
+
+
+def wait_for_resumed_workers(directory, since):
+    deadline = time.monotonic() + 45
+    issues = []
+    while time.monotonic() < deadline:
+        report = ops.check(directory)
+        issues = report['issues']
+        checks = report['checks']
+        beats = [checks.get(name, {}).get('heartbeat_at') for name in ops.WORKERS]
+        if (report['status'] == 'ok' and not report['workers_held']
+                and all(beat is not None and beat > since for beat in beats)
+                and not any(report['metrics'][role + '_due'] for role in ops.WORKERS.values())):
+            return
+        time.sleep(0.5)
+    raise AssertionError('Resumed worker queues did not settle: ' + json.dumps(issues))
+
+
+def verify_resume(directory, shell):
+    assert manifest(directory)['recovery_pending'] is True
+    before = resume_state(directory, shell)
+    assert before['billing'] == ['queued', 'pending', 0, 0, 0]
+    assert before['reminder'] == ['pending', 0, 0] and before['network_audits'] == 0
+    assert len(before['network']) == 3 and all(job[1:] == ['pending', 0] for job in before['network'])
+
+    since = time.time()
+    resume_workers(directory, capture=True)
+    wait_for_resumed_workers(directory, since)
+    after = resume_state(directory, shell)
+    assert after['billing'] == ['completed', 'created', 1, 1, 1]
+    assert after['reminder'] == ['simulated', 1, 1]
+    assert after['network'] == [[job[0], 'confirmed', 1] for job in before['network']]
+    assert after['network_audits'] == 3 and after['ledger'] == before['ledger']
+
+    resume_workers(directory, capture=True)
+    wait_for_resumed_workers(directory, time.time())
+    assert resume_state(directory, shell) == after
+    print('PASS: explicit resume drained recovered fixture work and repeating it preserved outcomes and the original invoice ledger.', flush=True)
+    return {'invoices': after['billing'][2], 'sla_reminders': after['reminder'][1],
+            'network_jobs': len(after['network']), 'repeat_unchanged': True}

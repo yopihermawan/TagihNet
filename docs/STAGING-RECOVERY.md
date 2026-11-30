@@ -68,6 +68,8 @@ Sesudah rekonsiliasi, operator host dapat secara eksplisit menjalankan:
 
 Perintah ini memulai ketiga worker dan menghapus hold pada manifest. Up berikutnya mengikuti perilaku normal. Manifest dipublikasikan dengan rename atomik dan fsync. Restore/up/resume tidak boleh dipaksa dengan mengubah flag JSON atau menjalankan compose langsung untuk melewati hold.
 
+Verifier staging menguji pelepasan hold pada clone fiktif setelah pemeriksaan snapshot dan akses selesai. Ia memeriksa faktur yang dipilih dari batch, pengingat SLA simulasi, dan tiga job jaringan beserta upaya pemrosesan serta auditnya. Perintah resume diulang dan hasil yang diperiksa harus tetap cocok, termasuk ledger tagihan awal. Laporan `worker_resume` diterbitkan setelah cleanup. Durasi `service_verified_seconds` tetap berakhir pada pemeriksaan layanan saat worker masih tertahan.
+
 ## Bukti pengujian lokal
 
 16 tes baru,471 total pada masing-masing backend. Kasus mencakup pg_dump sukses/gagal dan non-clobber, authenticasi sebelum Docker, tipe arsip, key/MFA file, identitas source/volume, error socket, pengunci bersama, failed-start dan explicit worker resume.17 skenario proses PG serta dump/restore generik lulus setelah jalur stream backup dibagi pakai.

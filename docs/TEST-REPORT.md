@@ -908,3 +908,9 @@ Laporan mencatat dua pembayaran dan satu reversal yang perlu direkonsiliasi, den
 Pada 30 November 2026 WIB, database lab baru dipulihkan dari paket penerima setelah sumber fiktif dihapus. Seluruh tabel dan sequence cocok dengan snapshot. Penerapan dua pembayaran dan satu reversal dengan referensi kejadian asli membawa saldo dari Rp150.000 ke Rp110.000, sesuai saldo sumber terakhir. Ledger lama tetap cocok dan penambahannya terdiri dari dua pembayaran, satu reversal, tiga audit, dan tiga job antrean.
 
 Penerapan kedua menghasilkan nol pembayaran baru. Hash seluruh tabel, sequence, dan saldo Rp110.000 tetap cocok dengan hasil penerapan pertama. Seluruh database uji dibersihkan. Peristiwa yang diterapkan berasal dari fixture lab. Pemulihan produksi memerlukan catatan transaksi independen yang telah direkonsiliasi. Laporan privat tersedia di `data/evidence/recovery-post-backup-replay-20261130.json`. [Panduan latihan](STAGING-RECOVERY.md#latihan-rekonsiliasi-pembayaran-pascabackup)
+
+## Pelepasan hold worker setelah pemulihan
+
+Pada 30 November 2026 WIB, tiga perintah worker simulasi dijalankan masing-masing dua kali dengan `--once` di database PostgreSQL sementara. Fixture memverifikasi satu faktur yang dilacak pada batch terjadwal, satu pengingat SLA simulasi, dan tiga job jaringan yang diproses sekali. Jumlah audit dan ledger tagihan awal sama setelah pengulangan.
+
+Job staging mengulang pemeriksaan menggunakan perintah `resume-workers` pada clone Compose setelah snapshot dan akses diverifikasi. Perintah dipanggil dua kali, dengan pemeriksaan heartbeat dan antrean pada setiap tahap. Laporan `worker_resume` memuat hasil yang dilacak dan status pengulangan. [Panduan worker saat pemulihan](STAGING-RECOVERY.md#tinjau-sebelum-menyalakan-worker)

@@ -197,8 +197,12 @@ jobs:
           details = (
               f"Database restored at {database:.3f} s. HTTPS ready at {https:.3f} s. "
               f"Service verified at {verified:.3f} s. Matched {counts['tables']} tables, "
-              f"{counts['rows']} rows and {counts['sequences']} sequences. Workers held and cleanup passed."
+              f"{counts['rows']} rows and {counts['sequences']} sequences. Workers held during verification."
           )
+          resumed = report['worker_resume']
+          assert resumed == {'invoices': 1, 'sla_reminders': 1, 'network_jobs': 3, 'repeat_unchanged': True}
+          details += (" Explicit resume completed the tracked invoice, the SLA reminder and three network jobs. "
+                      "Repeating resume preserved the original invoice ledger and recorded outcomes. Cleanup passed.")
           print(f"::notice title=Staging recovery timing::{details}")
           with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a', encoding='utf-8') as summary:
               summary.write('## Staging recovery after simulated source loss\n\n' + details + '\n')

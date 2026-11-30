@@ -25,7 +25,7 @@ from core.backup_archive import ArchiveError, atomic_output, encrypt_stream, gen
 from staging_lab import compose, manifest, prepare, up
 from scripts.staging_backup import EMPTY_SQL, backup, restore, query, database_container
 from verify_staging import TestIdentity,verify
-from scripts.ops_smoke import verify_source, verify_recovery
+from scripts.ops_smoke import verify_source, verify_recovery, verify_resume
 from scripts.recovery_package import export_package,verify_package,restore_package
 from scripts.preflight_smoke import active as preflight_active,recovery as preflight_recovery
 from scripts.business_backup_fixture import FIXTURE as BUSINESS_FIXTURE,CHECK as BUSINESS_CHECK
@@ -97,6 +97,8 @@ other=Tenant.objects.create(name='ISP Kedua Restore')
 other_plan=Plan.objects.create(tenant=other,name='Paket ISP Kedua',speed_mbps=20,price=120000)
 Customer.objects.create(tenant=other,plan=other_plan,code='RESTORE-2',name='Pelanggan ISP Kedua Fiktif',username='restore-2',phone='081299998882',address='Alamat Kedua',area='Restore')
 ticket=create_ticket(actor,customer.pk,'Tiket restore fiktif','Bukti pekerjaan fiktif','connection')
+ticket.sla_due_at=timezone.now()-timedelta(minutes=15)
+ticket.save(update_fields=['sla_due_at'])
 image=io.BytesIO();Image.new('RGB',(20,16),'#13796b').save(image,format='PNG')
 upload_photo(actor,ticket.pk,SimpleUploadedFile('fixture.png',image.getvalue(),content_type='image/png'),'Foto restore fiktif',True,ticket.version,uuid.uuid4(),access_version)
 values={'enabled':True,'day':1,'state':'active','plan':None,'area':''}
@@ -104,8 +106,11 @@ token,_=review_change(actor,values,0)
 schedule=confirm_change(actor,token,time.time(),access_version)
 future=(period.replace(day=28)+timedelta(days=4)).replace(day=1)
 run_schedule(schedule.pk,timezone.now().replace(year=future.year,month=future.month,day=1))
-ReminderPolicy.objects.create(tenant=tenant,billing_enabled=True,authorized_by=actor,authorization_version=1)
+policy=ReminderPolicy.objects.create(tenant=tenant,billing_enabled=True,sla_enabled=True,
+    authorized_by=actor,authorization_version=access_version)
 Reminder.objects.create(tenant=tenant,kind='billing',invoice=invoice,business_date=timezone.localdate(),policy_version_planned=1,recipient='Fixture only',body='No delivery')
+Reminder.objects.create(tenant=tenant,kind='sla',ticket=ticket,business_date=timezone.localdate(),
+    deadline_snapshot=ticket.sla_due_at,sla_cycle=ticket.sla_cycle,policy_version_planned=policy.version)
 assert invoice.balance==149750
 from core.plan_availability import review_availability,confirm_availability
 token,_=review_availability(actor,plan.pk,plan.version,False)
@@ -266,10 +271,12 @@ def drill(root):
         service_verified = monotonic() - began
         preflight_recovery(portable,received,received_keys,fingerprint,shell)
         print('PASS: transported package and separate keys restore all tables/sequences/ledger/MFA/photo after original source directory/DB volume/archive/keys are gone; HTTPS auth works and workers remain held.',flush=True)
+        resumed = verify_resume(portable, shell)
         table_counts = [value[0] for name, value in before.items() if not name.startswith('sequence:')]
         return {'status': 'passed', 'scope': 'staging_simulated_source_loss', 'workers_held': True,
                 'counts': {'tables': len(table_counts), 'rows': sum(table_counts),
                            'sequences': len(before) - len(table_counts)},
+                'worker_resume': resumed,
                 'timing': {'database_restored_seconds': round(database_restored, 3),
                            'https_ready_seconds': round(https_ready, 3),
                            'service_verified_seconds': round(service_verified, 3)}}
