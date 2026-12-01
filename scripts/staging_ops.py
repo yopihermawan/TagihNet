@@ -1,6 +1,7 @@
 """Private local staging monitoring and opt-in periodic encrypted backups; no external alerts."""
 import argparse
 import fcntl
+import hashlib
 import json
 import math
 import os
@@ -418,11 +419,13 @@ def process_ticks(pid):
 def watcher(directory):
     data=read_json(Path(directory)/'ops/watcher.json',{})
     pid=data.get('pid')
+    token = data.get('token')
     if (type(pid) is not int or pid<1 or not data.get('start_ticks') or process_ticks(pid)!=data['start_ticks']
-        or data.get('project')!=manifest(directory)['project'] or not re.fullmatch('[a-f0-9]{32}',str(data.get('token')))):return None
+        or data.get('project')!=manifest(directory)['project']
+        or not isinstance(token, str) or not re.fullmatch('[a-f0-9]{32}', token)):return None
     try:args=Path(f'/proc/{pid}/cmdline').read_bytes().split(b'\0')
     except OSError:return None
-    expected={str(Path(__file__).resolve()).encode(),str(Path(directory).resolve()).encode(),str(data.get('token')).encode(),b'watch'}
+    expected={str(Path(__file__).resolve()).encode(),str(Path(directory).resolve()).encode(),token.encode(),b'watch'}
     return data if expected<=set(args) else None
 
 
@@ -450,18 +453,28 @@ def stop(directory):
     return True
 
 
+def watcher_generation(token):
+    return hashlib.sha256(token.encode('ascii')).hexdigest()
+
+
 def watch(directory,token):
     if not re.fullmatch('[a-f0-9]{32}',token):raise ValueError('Token watcher tidak valid.')
+    generation = watcher_generation(token)
+    operations = Path(directory) / 'ops'
     event=threading.Event()
     signal.signal(signal.SIGTERM,lambda *args:event.set())
     signal.signal(signal.SIGINT,lambda *args:event.set())
     while not event.is_set():
         try:
-            tick(directory)
-            (Path(directory)/'ops/watcher-failure.json').unlink(missing_ok=True)
+            report = tick(directory)
+            write_json(operations / 'watcher-status.json', {
+                'version': 1, 'generation': generation, 'checked_at': report['checked_at'],
+                'status': report['status'], 'issues': sorted({item['code'] for item in report['issues']}),
+            })
+            (operations / 'watcher-failure.json').unlink(missing_ok=True)
         except Exception:
             # Fixed metadata only; retain last complete report but never present it as current.
-            write_json(Path(directory)/'ops/watcher-failure.json',{'failed_at':time.time()})
+            write_json(operations / 'watcher-failure.json', {'failed_at': time.time()})
         try:interval=policy(directory)['check_interval']
         except Exception:interval=60
         event.wait(interval)
@@ -476,9 +489,51 @@ def status(directory,now=None):
     return {'watcher_running':bool(watcher(directory)),'report_fresh':fresh,'status':report.get('status','unknown') if fresh else 'unknown','report':report}
 
 
+def monitor(directory, now=None):
+    """Report watchdog health using only the verified watcher and its last completed tick."""
+    directory = Path(directory).resolve()
+    now = time.time() if now is None else now
+    result = {'version': 1, 'status': 'unknown', 'watcher_running': False,
+              'report_fresh': False, 'checked_at': None, 'issues': []}
+
+    def unavailable(code, severity='unknown'):
+        return {**result, 'status': severity, 'issues': [code]}
+
+    try:
+        maximum_age = policy(directory)['check_interval'] * 2 + 30
+        running = watcher(directory)
+        if running is None:
+            return unavailable('watcher_stopped', 'critical')
+        result['watcher_running'] = True
+        operations = directory / 'ops'
+        report = read_json(operations / 'watcher-status.json', {})
+        failure = read_json(operations / 'watcher-failure.json', {})
+    except (OSError, ValueError, KeyError, TypeError):
+        return unavailable('watcher_state_unreadable')
+
+    if report.get('generation') != watcher_generation(running['token']):
+        return unavailable('watcher_report_unavailable')
+    checked_at = report.get('checked_at')
+    failed_at = failure.get('failed_at', 0)
+    severity = report.get('status')
+    issues = report.get('issues')
+    if (type(report.get('version')) is not int or report['version'] != 1
+            or any(type(timestamp) not in (int, float) or not 0 <= timestamp < float('inf')
+                   for timestamp in (checked_at, failed_at))
+            or not isinstance(severity, str) or severity not in LEVELS
+            or not isinstance(issues, list)
+            or any(not isinstance(code, str) or not re.fullmatch(r'[a-z][a-z0-9_]{0,63}', code) for code in issues)):
+        return unavailable('watcher_state_unreadable')
+    if failed_at > checked_at:
+        return unavailable('watcher_tick_failed', 'critical')
+    if not now - maximum_age <= checked_at <= now + 5:
+        return unavailable('watcher_report_stale')
+    return {**result, 'status': severity, 'report_fresh': True, 'checked_at': checked_at, 'issues': issues}
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action',choices=['configure','once','backup-now','start','stop','status','storage','watch'])
+    parser.add_argument('action',choices=['configure','once','backup-now','start','stop','status','monitor','storage','watch'])
     parser.add_argument('--directory',type=Path,default=ROOT/'data/staging')
     parser.add_argument('--enable-backup',action='store_true')
     parser.add_argument('--disable-backup',action='store_true')
@@ -520,6 +575,10 @@ def main():
             return 1 if result['backup']['failed'] else 0
         elif args.action=='status':
             result=status(directory);print(json.dumps(result,sort_keys=True));return 0 if result['status']=='ok' else 1
+        elif args.action == 'monitor':
+            result = monitor(directory)
+            print(json.dumps(result, sort_keys=True))
+            return 0 if result['status'] == 'ok' else 1
         elif args.action == 'storage':
             result = storage(directory, args.min_free_mib, recovery_plan=args.recovery_plan)
             print(json.dumps(result, sort_keys=True))

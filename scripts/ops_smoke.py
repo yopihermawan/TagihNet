@@ -61,8 +61,9 @@ def verify_source(directory):
         assert ops.start(directory)['pid']==first['pid'] and ops.watcher(directory)
         deadline=time.monotonic()+20
         while time.monotonic()<deadline:
-            current=ops.status(directory)
-            if current['report_fresh'] and current['report']['checked_at']>previous:break
+            current = ops.monitor(directory)
+            if current['status'] == 'ok' and current['checked_at'] > previous:
+                break
             time.sleep(.2)
         else:raise AssertionError('Watcher produced no report')
     finally:
@@ -70,6 +71,10 @@ def verify_source(directory):
         deadline=time.monotonic()+20
         while ops.watcher(directory) and time.monotonic()<deadline:time.sleep(.1)
         assert not ops.watcher(directory)
+    cached = ops.status(directory)
+    stopped = ops.monitor(directory)
+    assert cached['report_fresh'] and cached['status'] == 'ok'
+    assert not stopped['report_fresh'] and stopped['status'] == 'critical' and stopped['issues'] == ['watcher_stopped']
     # Pause a real service; no automatic restart or unpause is performed by the monitor.
     container=compose(directory,'ps','--quiet','reminder-worker',capture=True).stdout.strip()
     docker('pause',container,capture=True)
@@ -77,10 +82,11 @@ def verify_source(directory):
     finally:docker('unpause',container,capture=True)
     wait_ok(directory)
     # Reports and local event logs must never contain fixture credentials or encryption keys.
-    public=(directory/'ops/status.json').read_bytes()+(directory/'ops/events.jsonl').read_bytes()
+    public = b''.join((directory / 'ops' / name).read_bytes() for name in ('status.json', 'watcher-status.json', 'events.jsonl'))
     for path in (directory/'secrets').iterdir():
         if path.is_file():assert path.read_bytes().strip() not in public
     print('PASS: periodic encrypted archive authenticated, no early duplicate, missing archive/paused service detected, private events and watcher start/idempotence/stop.',flush=True)
+    print('PASS: watcher monitor requires a verified running process and its own recent report.', flush=True)
 
 
 def verify_recovery(directory):

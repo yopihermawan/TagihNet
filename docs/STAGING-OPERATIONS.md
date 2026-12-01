@@ -11,6 +11,16 @@ Checkpoint 15 November 2026 WIB. Jalankan dari root checkout dengan `.venv/bin/p
 
 `once` memeriksa layanan dan menjalankan satu backup jatuh tempo bila backup telah diaktifkan. Exit0 hanya untuk `ok`, lainnya1. `status` membaca laporan terakhir beserta identitas watcher dan usia laporan; bukan pemeriksaan jaringan baru. Laporan lebih tua dari2×interval+30detik, bertanggal masa depan >5detik, atau kegagalan putaran watcher setelah laporan terakhir menghasilkan `unknown`. Watcher tidak aktif dilaporkan terpisah; pemeriksaan manual yang baru masih dapat `ok`.
 
+### Pemeriksaan watcher untuk pemantauan host
+
+```bash
+.venv/bin/python scripts/staging_ops.py monitor --directory data/staging
+```
+
+`monitor` mengembalikan exit 0 jika watcher terverifikasi masih aktif dan putaran terakhirnya masih baru serta berstatus `ok`. Exit 1 menandai kondisi yang perlu ditinjau. `issues` berisi kode singkat dan `checked_at` berisi waktu putaran yang diterima. Watcher berhenti menghasilkan `watcher_stopped`. Laporan dari proses sebelumnya, laporan kedaluwarsa, atau putaran yang lebih baru gagal menghasilkan kode masing-masing. Pemeriksaan manual melalui `once` tetap tercatat di `status`.
+
+Mulai ulang watcher yang masih memakai kode lama agar putaran berikutnya menerbitkan `ops/watcher-status.json`. Gunakan `monitor` pada staging utama yang mengandalkan watcher. Perintah membaca status dan identitas proses lokal tanpa memulai layanan atau memicu backup. [Perintah watcher](#watcher-dan-restart)
+
 Pemeriksaan mencakup container web/database, health Docker, HTTPS dengan CA/hostname lokal terverifikasi, tanggal sertifikat dan kemajuan loop ketiga worker. Heartbeat JSON privat berada di tmpfs masing-masing container, diperbarui awal/akhir putaran dan sebelum pekerjaan. Gagal menulis heartbeat tidak membatalkan transaksi billing; monitor melaporkan heartbeat tidak tersedia/kedaluwarsa. PID hidup saja tidak cukup. Default usia heartbeat120detik; pekerjaan sah yang sangat lama dapat memicu alarm dan perlu diperiksa sebelum menaikkan ambang.
 
 Probe HTTPS watcher dan pemeriksaan sambungan ulang memakai koneksi langsung ke `localhost` pada port manifest, dengan CA staging dan verifikasi nama host. Respons redirect dianggap gagal.

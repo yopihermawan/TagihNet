@@ -468,6 +468,47 @@ class StagingOperationsTests(SimpleTestCase):
         ops.write_json(self.root/'ops/watcher-failure.json',{'failed_at':self.now+1})
         self.assertEqual(ops.status(self.root,self.now+2)['status'],'unknown')
 
+    def watcher_report(self, **changes):
+        report = {'version': 1, 'generation': ops.watcher_generation('a' * 32),
+                  'checked_at': self.now, 'status': 'ok', 'issues': [], **changes}
+        ops.write_json(self.root / 'ops/watcher-status.json', report)
+
+    def test_monitor_rejects_cached_health_when_watcher_stops(self):
+        ops.write_json(self.root / 'ops/status.json', self.healthy())
+        self.watcher_report()
+        self.assertEqual(ops.status(self.root, self.now)['status'], 'ok')
+        result = ops.monitor(self.root, self.now)
+        self.assertEqual(result['status'], 'critical')
+        self.assertEqual(result['issues'], ['watcher_stopped'])
+        self.assertFalse(result['report_fresh'])
+
+    def test_monitor_accepts_only_fresh_reports_from_the_running_generation(self):
+        self.watcher_report(status='warning', issues=['filesystem_below_minimum'])
+        with patch.object(ops, 'watcher', return_value={'token': 'a' * 32}):
+            result = ops.monitor(self.root, self.now)
+            self.assertEqual(result, {'version': 1, 'status': 'warning', 'watcher_running': True,
+                                      'report_fresh': True, 'checked_at': self.now,
+                                      'issues': ['filesystem_below_minimum']})
+            ops.write_json(self.root / 'ops/status.json', dict(self.healthy(), checked_at=self.now + 151))
+            self.assertEqual(ops.monitor(self.root, self.now + 151)['issues'], ['watcher_report_stale'])
+        with patch.object(ops, 'watcher', return_value={'token': 'b' * 32}):
+            result = ops.monitor(self.root, self.now)
+            self.assertEqual(result['status'], 'unknown')
+            self.assertEqual(result['issues'], ['watcher_report_unavailable'])
+
+    def test_monitor_rejects_newer_failures_and_malformed_reports(self):
+        with patch.object(ops, 'watcher', return_value={'token': 'a' * 32}):
+            self.watcher_report()
+            ops.write_json(self.root / 'ops/watcher-failure.json', {'failed_at': self.now + 1})
+            failed = ops.monitor(self.root, self.now + 2)
+            self.assertEqual((failed['status'], failed['issues']), ('critical', ['watcher_tick_failed']))
+            self.watcher_report(checked_at=self.now + 2)
+            self.assertEqual(ops.monitor(self.root, self.now + 2)['status'], 'ok')
+            self.watcher_report(checked_at=self.now + 2, issues=['invalid /private/file'])
+            malformed = ops.monitor(self.root, self.now + 2)
+            self.assertEqual((malformed['status'], malformed['issues']), ('unknown', ['watcher_state_unreadable']))
+            self.assertNotIn('/private', json.dumps(malformed))
+
     def test_pid_reuse_or_foreign_command_is_never_signalled(self):
         ops.write_json(self.root/'ops/watcher.json',{'pid':os.getpid(),'start_ticks':'wrong','token':'a'*32,'project':self.state['project']})
         with patch.object(ops.os,'kill') as kill:self.assertFalse(ops.stop(self.root))
