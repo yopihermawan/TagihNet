@@ -131,3 +131,24 @@ html:not([data-enhanced]) .menu-search,html:not([data-enhanced]) #theme-toggle,h
   color: inherit;
   text-decoration: underline;
 }
+@media (forced-colors: active) {
+  .nav-link[aria-current="page"] {
+    border-inline-start: 4px solid LinkText;
+    padding-inline-start: 8px;
+  }
+
+  .offline-notice {
+    border: 1px solid CanvasText;
+  }
+}
+
+@media (max-height: 320px) {
+  .customer-drawer {
+    overflow-y: auto;
+  }
+
+  .customer-drawer .drawer-content {
+    flex: none;
+    overflow: visible;
+  }
+}

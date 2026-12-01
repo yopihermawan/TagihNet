@@ -30,6 +30,10 @@ penuh. Ringkasan membuka dialog di sisi kanan, dengan header/footer tetap terlih
 dan area isi dapat digulir. Filter/urutan/halaman/scroll daftar dipertahankan.
 Detail penuh dan link lokasi/layanan/faktur memakai URL pelanggan yang benar.
 
+Pada viewport setinggi 320 piksel CSS atau kurang, seluruh dialog dapat digulir.
+Pengujian pembesaran browser 400% memastikan nama pelanggan dan tautan detail
+tetap bisa dijangkau, termasuk saat tinggi viewport tinggal 202 piksel CSS.
+
 Dialog berlabel, mengelola fokus Tab/ShiftTab, mendukung Escape/backdrop/tombol,
 dan mengembalikan fokus ke pemicu. Penutupan membatalkan fetch serta membersihkan
 isi. Nomor generasi request mengabaikan respons lama; event close yang tertunda

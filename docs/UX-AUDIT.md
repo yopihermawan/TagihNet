@@ -33,7 +33,9 @@ Pada 1 Desember 2026 WIB, Orca 48.1 dan Chromium desktop diuji pada layar virtua
 
 Orca juga membacakan jumlah hasil pencarian menu pada dua tata letak serta pesan pemuatan dan kegagalan ringkasan pelanggan. Browser memeriksa akses keyboard ke detail penuh dan pengembalian fokus saat dialog ditutup. [Verifikasi ruang kerja](WORKSPACE-UX.md#verifikasi)
 
-Audit WCAG 2.2 AA masih memerlukan pengujian lebih luas pada pembaca layar lain, zoom, forced colors, dan perangkat sentuh. Kondisi jaringan lambat pada alur lain dan kegagalan penyedia peta juga masih perlu diperiksa.
+Chromium menguji lima lebar tampilan mulai dari 320 piksel CSS. Pada pembesaran browser 400%, isi dialog pelanggan dapat digulir, tautan detail dapat difokuskan, dan Escape mengembalikan fokus. Emulasi warna paksa dengan skema terang dan gelap memeriksa garis halaman aktif, fokus keyboard, dan batas pemberitahuan offline. Simulasi OpenStreetMap 503 memastikan kedua koordinat tetap terbaca di tab TagihNet.
+
+Audit WCAG 2.2 AA masih memerlukan pengujian lebih luas pada pembaca layar lain, pembesaran di alur lain, pengaturan kontras sistem nyata, dan perangkat sentuh. Kondisi jaringan lambat pada alur lain juga masih perlu diperiksa.
 
 ## Checkpoint akses
 

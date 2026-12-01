@@ -164,6 +164,40 @@ def check_theme_state(page, base):
     assert name == 'Mode gelap' and properties.get('pressed') in ('true', True)
 
 
+def check_forced_colors(page, base):
+    page.set_viewport_size({'width': 1366, 'height': 900})
+    page.goto(base + '/')
+    current = page.locator('.nav-link[aria-current="page"]')
+    other = page.locator('.nav-link:not([aria-current])').first
+    notice = page.locator('#offline-notice')
+    checked = []
+    try:
+        for scheme in ('light', 'dark'):
+            page.emulate_media(forced_colors='active', color_scheme=scheme)
+            assert page.evaluate("matchMedia('(forced-colors: active)').matches")
+            expect(current).to_have_css('border-inline-start-width', '4px')
+            expect(current).to_have_css('border-inline-start-style', 'solid')
+            expect(other).to_have_css('border-inline-start-width', '0px')
+            assert current.evaluate('el => getComputedStyle(el).borderInlineStartColor !== getComputedStyle(el).backgroundColor')
+            page.keyboard.press('Tab')
+            current.focus()
+            assert current.evaluate("el => el.matches(':focus-visible')")
+            expect(current).to_have_css('outline-style', 'solid')
+            expect(current).to_have_css('outline-width', '3px')
+            page.context.set_offline(True)
+            expect(notice).to_contain_text('Koneksi terputus.')
+            expect(notice).to_have_css('border-top-width', '1px')
+            expect(notice).to_have_css('border-top-style', 'solid')
+            assert notice.evaluate('el => getComputedStyle(el).borderTopColor !== getComputedStyle(el).backgroundColor')
+            page.context.set_offline(False)
+            expect(notice).to_contain_text('Koneksi terdeteksi kembali.')
+            checked.append(scheme)
+    finally:
+        page.context.set_offline(False)
+        page.emulate_media(forced_colors='none', color_scheme='light')
+    return checked
+
+
 def check_offline_form(page, base, scan):
     page.set_viewport_size({'width': 360, 'height': 900})
     form_url = base + '/customers/new/'
@@ -418,6 +452,7 @@ Payment.objects.filter(pk__in=[*posted, corrected.pk]).update(created_at=datetim
                     accessibility_tree.append(f'{layout}_menu_status')
                 check_theme_state(page, base)
                 accessibility_tree.append('theme_toggle_state')
+                forced_color_schemes = check_forced_colors(page, base)
                 check_offline_form(page, base, scan)
                 accessibility_tree.append('offline_form_status_and_manual_retry')
                 challenge = browser.new_context().new_page()
@@ -544,6 +579,7 @@ Payment.objects.filter(pk__in=[*posted, corrected.pk]).update(created_at=datetim
                                 for scan in scans if scan['page_has_horizontal_overflow']],
         'keyboard_checks': len(keyboard),
         'keyboard_failed': [check for check in keyboard if not check['passed']],
+        'forced_color_schemes': forced_color_schemes,
         'accessibility_tree_checks': accessibility_tree,
         'portal_upgrade': 'passed',
         'portal_invoices': 'passed',
@@ -570,5 +606,5 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--axe', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--widths', type=int, nargs='+', default=[360, 768, 1366, 1920])
+    parser.add_argument('--widths', type=int, nargs='+', default=[320, 360, 768, 1366, 1920])
     raise SystemExit(run(parser.parse_args()))

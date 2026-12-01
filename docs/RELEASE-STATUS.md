@@ -23,7 +23,7 @@ Nomor kriteria mengikuti brief awal. Istilah **Simulasi** menunjukkan alur yang 
 | 13. Validasi upload, impor, dan ekspor | Lulus lokal | Foto privat, CSV preview, scope tenant, batas ukuran, formula safe |
 | 14. Aksi demo dibatasi pada simulasi | Lulus simulasi | Profil staging fail-closed, worker sintetis, dan guard server |
 | 15. Metrik dashboard memiliki sumber dan penanda data lama | Lulus simulasi | Fixtures dashboard billing dan snapshot monitoring |
-| 16. Tampilan desktop/mobile, keyboard, dan kondisi gagal | Lulus pada alur yang diuji | 107 pemindaian axe, 20 pemeriksaan keyboard, dan delapan skenario pohon aksesibilitas Chromium lulus. Pemeriksaan ucapan Orca mencakup login, koneksi, pencarian menu, dan ringkasan pelanggan saat pemuatan serta HTTP 503. [Catatan aksesibilitas](UX-AUDIT.md#aksesibilitas-dan-pemeriksaan-responsif) |
+| 16. Tampilan desktop/mobile, keyboard, dan kondisi gagal | Lulus pada alur yang diuji | 129 pemindaian axe, 26 pemeriksaan keyboard, delapan skenario pohon aksesibilitas dan pemeriksaan ucapan Orca. Dialog lulus pembesaran Chromium 400%. Mode warna paksa dan fallback koordinat saat peta 503 lulus simulasi browser. [Catatan aksesibilitas](UX-AUDIT.md#aksesibilitas-dan-pemeriksaan-responsif) |
 | 17. PDF A4 multipage, isi dan batas izin | Lulus lokal | Faktur panjang, kuitansi/reversal, readback nominal, dan tes lintas tenant |
 | 18. Restore terenkripsi ke target kosong | Lulus lokal | SQLite dengan login MFA ulang, PostgreSQL dengan rekonsiliasi tabel, dan pemeriksaan paket clone staging |
 

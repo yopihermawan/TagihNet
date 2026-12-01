@@ -132,6 +132,20 @@ with tempfile.TemporaryDirectory(prefix='tagihnet-workspace-ux-') as temporary:
                         assert page.evaluate('document.querySelector("#sidebar").contains(document.activeElement)')
                     page.keyboard.press('Escape');expect(page.get_by_role('button',name='Buka atau tutup navigasi')).to_be_focused()
                     assert page.locator('.app').evaluate('(element)=>element.inert') is False
+            phase = 'short_drawer_reflow'
+            page.set_viewport_size({'width': 320, 'height': 200})
+            first_link.press('Enter')
+            name = dialog.get_by_role('heading', name=first[1], exact=True)
+            name.scroll_into_view_if_needed()
+            expect(name).to_be_in_viewport(ratio=1)
+            assert dialog.evaluate('(element) => element.scrollHeight > element.clientHeight')
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            detail = dialog.get_by_role('link', name='Buka detail pelanggan')
+            detail.focus()
+            expect(detail).to_be_in_viewport(ratio=1)
+            page.keyboard.press('Escape')
+            expect(first_link).to_be_focused()
+            page.set_viewport_size({'width': 1366, 'height': 1000})
             page.get_by_role('button',name='Mode gelap').click()
             first_link.click();expect(dialog.get_by_role('heading',name=first[1],exact=True)).to_be_visible()
             expect(page.locator('html')).to_have_attribute('data-theme','dark');page.keyboard.press('Escape')
@@ -158,7 +172,8 @@ with tempfile.TemporaryDirectory(prefix='tagihnet-workspace-ux-') as temporary:
             assert not page.get_by_role('dialog').locator('input[type="password"]').count()
             assert ledger()==before and not external and not errors
             browser.close()
-        print('PASS: grouped role-aware navigation/persistence/search/mobile focus; scoped drawer/open/close/Escape/backdrop/focus return/race/error/session expiry/canonical links/list URL;4 widths/dark/no storage/no JS; ledger unchanged, fictional data only.',flush=True)
+        print('PASS: grouped navigation/persistence/search/mobile focus; scoped drawer/focus return/race/error/session expiry, '
+              '320×200 reflow, dark mode, no storage/no JS; ledger unchanged, fictional data only.', flush=True)
     except Exception as error:
         line=traceback.extract_tb(error.__traceback__)[0].lineno
         raise SystemExit('Workspace UX browser failed at '+phase+': '+type(error).__name__+'; source line '+str(line)+'; no factors printed.') from None

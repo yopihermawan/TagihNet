@@ -19,6 +19,8 @@ Pelanggan memakai fingerprint nilai saat ini, bukan counter historis: perubahan 
 
 Halaman menampilkan angka koordinat serta tautan HTTPS dengan host tetap **OpenStreetMap**. Tidak ada iframe, tile, geocoder, WebGL, tracking GPS browser atau permintaan peta otomatis. Tautan baru mengirim koordinat ke penyedia peta hanya ketika pengguna membukanya; bila kosong, pencarian alamat tetap tersedia dan menyertakan alamat. Link memakai `noopener noreferrer`. Data disebut input pengguna, bukan hasil verifikasi lapangan/ketepatan alamat.
 
+Uji Chromium membuka tautan dengan keyboard dan mensimulasikan respons HTTP 503 di tab peta. Lintang, bujur, serta tautan ubah koordinat tetap tersedia pada tab TagihNet.
+
 Pratinjau aktivasi menampilkan lokasi yang akan diteruskan. Koordinat dan versi PSB termasuk fingerprint persetujuan; perubahan lokasi membuat quote lama stale. Aktivasi menyalin koordinat ke pelanggan baru dalam transaksi yang sama dengan faktur/job. Replay tetap menghasilkan pelanggan/faktur semula. Setelah aktivasi, koordinat pelanggan dapat diperbarui oleh operator berwenang tanpa mengubah snapshot PSB, harga atau ledger. Invoice/PDF, CSV impor/ekspor dan foto tidak memperoleh kolom/geotag baru; tidak ada ekstraksi koordinat dari EXIF.
 
 ## Migrasi0013

@@ -88,6 +88,22 @@ print('LOCATION:'+json.dumps({'order':order.pk,'hidden':hidden.pk,'customer':ten
             expect(page.get_by_text('-6.917464',exact=True)).to_be_visible()
             link=page.get_by_role('link',name='Buka koordinat di peta',exact=False)
             assert urlsplit(link.get_attribute('href')).hostname=='www.openstreetmap.org'
+            phase = 'map_provider_unavailable'
+            location_url = page.url
+            provider = 'https://www.openstreetmap.org/**'
+            expect(link).to_have_attribute('rel', 'noopener noreferrer')
+            owner.route(provider, lambda route: route.fulfill(
+                status=503, content_type='text/plain', body='Peta uji tidak tersedia.'))
+            with page.expect_popup() as opened_map:
+                link.press('Enter')
+            popup = opened_map.value
+            expect(popup.get_by_text('Peta uji tidak tersedia.', exact=True)).to_be_visible()
+            popup.close()
+            owner.unroute(provider)
+            expect(page).to_have_url(location_url)
+            expect(page.get_by_text('-6.917464', exact=True)).to_be_visible()
+            expect(page.get_by_text('107.619123', exact=True)).to_be_visible()
+            expect(page.get_by_role('link', name='Ubah koordinat pelanggan', exact=True)).to_be_visible()
             stale=owner.request.post(base+f"/customers/{ids['customer']}/location/",form={'token':token,'latitude':'1','longitude':'2','csrfmiddlewaretoken':csrf},
                 headers={'Origin':base,'Referer':base+'/'})
             assert stale.status==409 and ledger()==before
@@ -128,7 +144,8 @@ print('LOCATION:'+json.dumps({'order':order.pk,'hidden':hidden.pk,'customer':ten
             assert technician.request.get(order_url+'location/').status==403
             assert not external and not failures
             browser.close()
-        print('PASS: real MFA/customer coordinates/half-pair/stale409/fixed map link/no external requests, assigned PSB edit/scope/old quote refusal/activation copy,4 widths/dark; only fictitious data and no factors saved.',flush=True)
+        print('PASS: real MFA/customer coordinates/half-pair/stale409, simulated map 503 preserves local coordinates, '
+              'assigned PSB edit/scope/old quote refusal/activation copy, 4 widths/dark; fictitious data only.', flush=True)
     except Exception as error:
         raise SystemExit('Location browser failed at '+phase+': '+type(error).__name__+'; no diagnostic/factors printed.') from None
     finally:
