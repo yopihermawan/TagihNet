@@ -272,7 +272,7 @@ def problems(report,p95_limit):
     return sorted(set(errors))
 
 
-def validate_options(seconds,levels,p95,*,min_free_mib=None,image_id=None,sustain_seconds=None):
+def validate_options(seconds,levels,p95,*,min_free_mib=None,reserve_mib=None,image_id=None,sustain_seconds=None):
     if type(seconds) is not int or not 5<=seconds<=60:raise ValueError('Duration5–60s')
     if sustain_seconds is not None and (type(sustain_seconds) is not int or not 60 <= sustain_seconds <= 300):
         raise ValueError('Durasi tahap terakhir harus 60–300 detik.')
@@ -280,6 +280,8 @@ def validate_options(seconds,levels,p95,*,min_free_mib=None,image_id=None,sustai
     if type(p95) is not int or not 100<=p95<=10000:raise ValueError('P95 budget100–10000ms')
     if min_free_mib is not None and (type(min_free_mib) is not int or min_free_mib < 1):
         raise ValueError('Minimum ruang kosong harus bilangan bulat positif dalam MiB.')
+    if reserve_mib is not None and (type(reserve_mib) is not int or reserve_mib < 1):
+        raise ValueError('Cadangan ruang setelah estimasi harus bilangan bulat positif dalam MiB.')
     if image_id is not None and (not isinstance(image_id, str) or not IMAGE_ID.fullmatch(image_id)):
         raise ValueError('Gunakan image ID sha256 lengkap.')
 
@@ -298,10 +300,13 @@ def resolve_image(image_id):
     return found
 
 
-def capacity_report(min_free_mib, image_id):
+def capacity_report(min_free_mib, image_id, *, reserve_mib=None):
     minimum = min_free_mib * 1024**2 if min_free_mib is not None else None
+    reserve = reserve_mib * 1024**2 if reserve_mib is not None else None
     report = {'status': 'unknown', 'issue': 'docker_filesystem_unavailable', 'driver': None,
               'docker_filesystem': None, 'minimum_free_bytes': minimum}
+    if reserve is not None:
+        report['reserve_bytes'] = reserve
     if image_id is None:
         return {**report, 'issue': 'load_image_unavailable'}
     try:
@@ -316,6 +321,8 @@ def capacity_report(min_free_mib, image_id):
         return {**report, 'status': 'critical', 'issue': 'filesystem_exhausted'}
     if minimum is not None and available < minimum:
         return {**report, 'status': 'warning', 'issue': 'filesystem_below_minimum'}
+    if reserve is not None and driver != 'vfs':
+        return {**report, 'issue': 'load_reserve_estimate_unsupported_driver'}
 
     if driver == 'vfs':
         try:
@@ -331,15 +338,21 @@ def capacity_report(min_free_mib, image_id):
         estimate = prepare_bytes + pg_bytes + app_copies * app_bytes
         report.update(vfs_app_copies=app_copies, vfs_image_estimate_bytes=estimate,
                       image_sizes_bytes={'prepare': prepare_bytes, 'postgres': pg_bytes, 'application': app_bytes})
-        if estimate >= available:
+        remaining = available - estimate
+        if reserve is not None:
+            report.update(remaining_after_estimate_bytes=remaining,
+                          extra_bytes_to_keep_reserve=max(0, reserve - remaining))
+        if remaining <= 0:
             return {**report, 'status': 'warning', 'issue': 'load_image_estimate_no_headroom'}
+        if reserve is not None and remaining < reserve:
+            return {**report, 'status': 'warning', 'issue': 'load_reserve_shortfall'}
     return {**report, 'status': 'ok', 'issue': None}
 
 
-def probe(output,seconds=20,levels=(1,4,8),p95=2000,*,min_free_mib=None,capacity_only=False,image_id=None,
+def probe(output,seconds=20,levels=(1,4,8),p95=2000,*,min_free_mib=None,reserve_mib=None,capacity_only=False,image_id=None,
           profile='operator',sustain_seconds=None):
     levels = list(levels)
-    validate_options(seconds, levels, p95, min_free_mib=min_free_mib, image_id=image_id,
+    validate_options(seconds, levels, p95, min_free_mib=min_free_mib, reserve_mib=reserve_mib, image_id=image_id,
                      sustain_seconds=sustain_seconds)
     if profile not in ('operator', 'portal'):
         raise ValueError('Profil uji harus operator atau portal.')
@@ -359,10 +372,10 @@ def probe(output,seconds=20,levels=(1,4,8),p95=2000,*,min_free_mib=None,capacity
         selected_image = None
     report['image_reference'] = image_id or LOAD_IMAGE
     report['image_id'] = selected_image
-    capacity = capacity_report(min_free_mib, selected_image)
+    capacity = capacity_report(min_free_mib, selected_image, reserve_mib=reserve_mib)
     report['capacity'] = capacity
     refused = (selected_image is None or capacity['status'] in {'warning', 'critical'}
-               or (capacity['status'] == 'unknown' and min_free_mib is not None))
+               or (capacity['status'] == 'unknown' and (min_free_mib is not None or reserve_mib is not None)))
     if capacity_only or refused:
         if capacity_only:
             report['profile'] = 'local-docker-capacity'
@@ -474,14 +487,15 @@ def main():
     parser.add_argument('--sustain-seconds', type=int, help='Durasi tahap dengan klien terbanyak, 60–300 detik.')
     parser.add_argument('--levels',type=int,nargs='+',default=[1,4,8])
     parser.add_argument('--p95-ms',type=int,default=2000)
-    parser.add_argument('--min-free-mib', type=int, help='Ambang tambahan ruang kosong Docker dalam MiB.')
+    parser.add_argument('--min-free-mib', type=int, help='Minimum ruang kosong Docker pada awal pemeriksaan dalam MiB.')
+    parser.add_argument('--reserve-mib', type=int, help='Minimum ruang yang tersisa setelah estimasi image VFS dalam MiB.')
     parser.add_argument('--capacity-only', action='store_true', help='Ukur ruang Docker tanpa membuat proyek uji.')
     parser.add_argument('--image-id', help='Gunakan ID image lokal sha256 lengkap untuk uji.')
     parser.add_argument('--profile', choices=('operator', 'portal'), default='operator')
     args=parser.parse_args()
     try:
         result=probe(args.output,args.seconds,args.levels,args.p95_ms,
-                     min_free_mib=args.min_free_mib,capacity_only=args.capacity_only,image_id=args.image_id,
+                     min_free_mib=args.min_free_mib,reserve_mib=args.reserve_mib,capacity_only=args.capacity_only,image_id=args.image_id,
                      profile=args.profile,sustain_seconds=args.sustain_seconds)
         print('LOAD RESULT: '+json.dumps({'profile':result['profile'],'status':result['status'],
             'image_id':result['image_id'],'capacity_status':result['capacity']['status'],'failures':result['failures'],

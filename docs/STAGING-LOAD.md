@@ -27,6 +27,14 @@ Gunakan `--image-id` dengan ID SHA-256 lengkap dari `docker image inspect`. Tanp
 
 Uji beban biasa berhenti sebelum provisioning jika byte atau inode habis, estimasi image VFS menyamai atau melebihi ruang tersedia, atau ruang di bawah `--min-free-mib` yang diminta. Saat hasil ukur `unknown`, mode `--capacity-only` dan uji dengan `--min-free-mib` keluar dengan status gagal. Uji biasa tanpa ambang tambahan tetap mencatat hasil `unknown` di laporan. Laporan memberi nilai `not_needed` pada `cleanup` ketika belum ada proyek uji. Hasil `passed` pada profil `local-docker-capacity` menunjukkan pemeriksaan ruang lulus.
 
+Gunakan `--reserve-mib` untuk menetapkan minimum ruang setelah estimasi penyediaan image VFS. Contoh berikut memakai cadangan 1.536 MiB untuk satu pemeriksaan baca-saja.
+
+```bash
+.venv/bin/python scripts/staging_load.py --capacity-only --reserve-mib 1536 --output data/evidence/staging-load-reserve-baru.json
+```
+
+Jika estimasi muat tetapi sisa ruang di bawah cadangan, perintah berhenti sebelum provisioning dengan `load_reserve_shortfall`. `capacity.extra_bytes_to_keep_reserve` mencatat tambahan ruang yang diperlukan. Guard ini juga menolak hasil `unknown`, termasuk pada driver selain VFS atau saat ukuran image pendukung belum tersedia. `--min-free-mib` tetap memeriksa ruang kosong pada awal pengujian. Estimasi hanya memakai ukuran image dan perlu menyisakan ruang untuk data sementara serta beban host. [Bandingkan proyeksi dan cadangan watcher](STAGING-OPERATIONS.md#bandingkan-pemulihan-dan-uji-beban)
+
 ## Profil dan pengukuran
 
 - Native HTTPS Gunicorn2 sync worker, batas web1CPU/512MiB, PostgreSQL TLS dan3 worker simulasi. Batas container sebenarnya dan image ID dicatat; tidak ada tuning resource saat mengukur.

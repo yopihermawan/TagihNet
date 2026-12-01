@@ -77,6 +77,9 @@ class LoadProbeTests(SimpleTestCase):
             for sustain_seconds in (59, 301, '180'):
                 with self.subTest(sustain_seconds=sustain_seconds), self.assertRaises(ValueError):
                     load.probe('/tmp/never-created-load-report', sustain_seconds=sustain_seconds)
+            for reserve_mib in (0, -1, True, '512'):
+                with self.subTest(reserve_mib=reserve_mib), self.assertRaises(ValueError):
+                    load.probe('/tmp/never-created-load-report', reserve_mib=reserve_mib)
         prepare.assert_not_called()
         docker.assert_not_called()
 
@@ -140,6 +143,42 @@ class LoadProbeTests(SimpleTestCase):
             self.assertNotIn('private diagnostic', path.read_text())
         self.assertEqual((result['status'], result['capacity']['status']), ('failed', 'unknown'))
         self.assertEqual(result['failures'], ['docker_filesystem_unavailable'])
+        prepare.assert_not_called()
+
+    def test_vfs_reserve_checks_space_after_image_estimate(self):
+        mib = 1024**2
+        capacities = [('vfs', load.ops.filesystem_capacity(mib, 3000, free, 70, 20)) for free in (1400, 1512)]
+        sizes = '\n'.join(str(size * mib) for size in (4, 396, 100))
+        with (tempfile.TemporaryDirectory() as folder,
+              patch.object(load.ops, 'docker_filesystem', side_effect=capacities),
+              patch.object(load, 'docker', side_effect=[Mock(stdout=TEST_IMAGE), Mock(stdout=sizes)] * 2),
+              patch.object(load, 'available_port') as port,
+              patch.object(load, 'prepare') as prepare,
+              patch.object(load, 'compose') as compose):
+            refused = load.probe(Path(folder) / 'reserve-shortfall.json', min_free_mib=1024, reserve_mib=512)
+            accepted = load.probe(Path(folder) / 'reserve-exact.json', reserve_mib=512, capacity_only=True)
+        self.assertEqual((refused['status'], refused['cleanup']), ('failed', 'not_needed'))
+        self.assertEqual(refused['failures'], ['load_reserve_shortfall'])
+        self.assertEqual(refused['capacity']['reserve_bytes'], 512 * mib)
+        self.assertEqual(refused['capacity']['remaining_after_estimate_bytes'], 400 * mib)
+        self.assertEqual(refused['capacity']['extra_bytes_to_keep_reserve'], 112 * mib)
+        self.assertEqual(accepted['status'], 'passed')
+        self.assertEqual(accepted['capacity']['extra_bytes_to_keep_reserve'], 0)
+        port.assert_not_called()
+        prepare.assert_not_called()
+        compose.assert_not_called()
+
+    def test_requested_reserve_refuses_unavailable_vfs_estimates(self):
+        capacity = load.ops.filesystem_capacity(1024**2, 3000, 2000, 70, 20)
+        with (tempfile.TemporaryDirectory() as folder,
+              patch.object(load.ops, 'docker_filesystem', side_effect=[('overlayfs', capacity), ('vfs', capacity)]),
+              patch.object(load, 'docker', side_effect=[Mock(stdout=TEST_IMAGE), Mock(stdout=TEST_IMAGE),
+                                                       Mock(stdout='missing image')]),
+              patch.object(load, 'prepare') as prepare):
+            for index, issue in enumerate(('load_reserve_estimate_unsupported_driver', 'load_image_estimate_unavailable')):
+                report = load.probe(Path(folder) / f'unknown-{index}.json', reserve_mib=512)
+                self.assertEqual((report['status'], report['cleanup'], report['stages']), ('failed', 'not_needed', []))
+                self.assertEqual(report['failures'], [issue])
         prepare.assert_not_called()
 
     def test_missing_or_mismatched_image_refuses_before_provisioning(self):
