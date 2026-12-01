@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -31,7 +32,30 @@ def budget(estimate, size_key, reserve):
     return result
 
 
-def compare(directory):
+def read_footprint(path):
+    footprint = staging_ops.read_json(path, {})
+    if (set(footprint) != {'version', 'commit', 'image_id', 'layer_count', 'uncompressed_layer_tar_bytes'}
+            or type(footprint['version']) is not int or footprint['version'] != 1
+            or not isinstance(footprint['commit'], str) or not re.fullmatch('[a-f0-9]{40}', footprint['commit'])
+            or not isinstance(footprint['image_id'], str) or not re.fullmatch('sha256:[a-f0-9]{64}', footprint['image_id'])
+            or any(type(footprint[key]) is not int or footprint[key] <= 0
+                   for key in ('layer_count', 'uncompressed_layer_tar_bytes'))):
+        raise ValueError('Laporan ukuran layer kandidat tidak valid.')
+    return footprint
+
+
+def project_budget(estimate, size_key, installed_bytes, app_copies, candidate_bytes, reserve):
+    projection = dict(estimate)
+    baseline = estimate.get(size_key)
+    if estimate['driver'] == 'vfs' and baseline is not None:
+        projection[size_key] = baseline + app_copies * (candidate_bytes - installed_bytes)
+        projection['issue'] = None
+    else:
+        projection[size_key] = None
+    return budget(projection, size_key, reserve)
+
+
+def compare(directory, footprint=None):
     directory = Path(directory).resolve()
     checked_at = datetime.now(timezone.utc).isoformat()
     state = manifest(directory)
@@ -40,21 +64,37 @@ def compare(directory):
     if manifest(directory) != state:
         raise RuntimeError('Manifest staging berubah saat kapasitas diukur.')
     reserve = storage['minimum_free_bytes']
-    plans = {'held_recovery': budget(storage['recovery_plan'], 'estimated_bytes', reserve),
+    recovery = storage['recovery_plan']
+    plans = {'held_recovery': budget(recovery, 'estimated_bytes', reserve),
              'compose_load': budget(load, 'vfs_image_estimate_bytes', reserve)}
-    status = 'estimated' if all(plan['status'] == 'estimated' for plan in plans.values()) else 'unknown'
-    return {'status': status, 'checked_at': checked_at, 'watcher_reserve_bytes': reserve, 'plans': plans}
+    report = {'checked_at': checked_at, 'watcher_reserve_bytes': reserve, 'plans': plans}
+    estimates = list(plans.values())
+    if footprint is not None:
+        tar_bytes = footprint['uncompressed_layer_tar_bytes']
+        candidate_plans = {
+            'held_recovery': project_budget(recovery, 'estimated_bytes', recovery.get('application_image_bytes'),
+                                            2, tar_bytes, reserve),
+            'compose_load': project_budget(load, 'vfs_image_estimate_bytes',
+                                           load.get('image_sizes_bytes', {}).get('application'),
+                                           load.get('vfs_app_copies'), tar_bytes, reserve),
+        }
+        report['candidate'] = {'footprint': footprint, 'plans': candidate_plans}
+        estimates.extend(candidate_plans.values())
+    report['status'] = 'estimated' if all(plan['status'] == 'estimated' for plan in estimates) else 'unknown'
+    return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--directory', type=Path, default=ROOT / 'data/staging')
+    parser.add_argument('--candidate-report', type=Path, help='JSON dari artefak pengukuran image staging di GitHub.')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     if os.path.lexists(args.output):
         parser.error('Gunakan jalur laporan yang belum tersedia.')
     try:
-        report = compare(args.directory)
+        footprint = read_footprint(args.candidate_report) if args.candidate_report is not None else None
+        report = compare(args.directory, footprint)
         with atomic_output(args.output) as stream:
             stream.write((json.dumps(report, sort_keys=True, indent=2) + '\n').encode())
         print(json.dumps(report, sort_keys=True))

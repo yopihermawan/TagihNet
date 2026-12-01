@@ -28,6 +28,8 @@ Image Python dan PostgreSQL dipatok digest; versi aplikasi dipatok dalam require
 
 Image staging memasang paket dengan `pip --no-compile` agar ukuran instalasi paket lebih kecil. Workflow verifikasi mencatat driver dan ukuran image yang dilaporkan Docker, lalu menghitung byte logis serta jumlah file bytecode dalam direktori paket Python dari container baca-saja. Gunakan byte logis paket untuk perbandingan antarhost. Workflow juga mengukur total byte tar layer sebelum kompresi dan memverifikasi setiap layer terhadap urutan digest di `.RootFS.Layers` untuk image yang diperiksa Docker. Pengujian HTTPS, PostgreSQL, dan pemulihan berjalan setelah pengukuran tersebut. [Workflow verifikasi](https://github.com/yopihermawan/TagihNet/actions/workflows/tests.yml)
 
+Job staging yang lulus menyimpan hasil ukuran layer sebagai artefak JSON selama tujuh hari. Gunakan laporan itu untuk memperkirakan pemakaian kandidat pada host VFS. [Panduan kapasitas staging](STAGING-OPERATIONS.md#bandingkan-pemulihan-dan-uji-beban)
+
 Untuk pemeriksaan HTTPS lokal, gunakan CA `data/staging/secrets/ca.crt`. Contoh client:
 
 ```bash

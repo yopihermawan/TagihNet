@@ -217,11 +217,19 @@ jobs:
             printf '%s\n' "::error title=Staging image footprint::${layer_report}"
             exit 1
           fi
-          read -r layer_bytes layer_count < <(python - "$layer_report" <<'PY'
+          read -r layer_bytes layer_count < <(python - "$layer_report" "$image_id" <<'PY'
           import json
+          import os
           import sys
+          from pathlib import Path
 
-          report = json.loads(sys.argv[1])
+          from scripts.staging_capacity_plan import read_footprint
+
+          report = {'version': 1, 'commit': os.environ['GITHUB_SHA'], 'image_id': sys.argv[2],
+                    **json.loads(sys.argv[1])}
+          path = Path(os.environ['RUNNER_TEMP'], 'tagihnet-staging-footprint.json')
+          path.write_text(json.dumps(report, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+          report = read_footprint(path)
           print(report['uncompressed_layer_tar_bytes'], report['layer_count'])
           PY
           )
@@ -261,3 +269,10 @@ jobs:
           with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a', encoding='utf-8') as summary:
               summary.write('## Staging recovery after simulated source loss\n\n' + details + '\n')
           PY
+      - name: Upload the verified image footprint
+        uses: actions/upload-artifact@v6
+        with:
+          name: tagihnet-staging-footprint
+          path: ${{ runner.temp }}/tagihnet-staging-footprint.json
+          retention-days: 7
+          if-no-files-found: error
