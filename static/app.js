@@ -181,12 +181,26 @@ if (backToList) {
 const previewDialog = document.querySelector('#customer-preview-dialog');
 if (previewDialog && typeof previewDialog.showModal === 'function' && typeof AbortController === 'function' && typeof fetch === 'function') {
   const content = previewDialog.querySelector('#customer-preview-content');
+  const loading = previewDialog.querySelector('#customer-preview-loading');
+  const failure = previewDialog.querySelector('#customer-preview-error');
   const detail = previewDialog.querySelector('[data-drawer-detail]');
   let controller = null, version = 0, trigger = null, scrollPosition = 0;
+  const setLoading = pending => {
+    loading.hidden = !pending;
+    content.setAttribute('aria-busy', String(pending));
+    if (pending) previewDialog.setAttribute('aria-describedby', loading.id);
+    else previewDialog.removeAttribute('aria-describedby');
+  };
+  const setFailure = message => {
+    failure.classList.toggle('visually-hidden', !message);
+    failure.textContent = message;
+  };
   const finish = () => {
     version += 1;
     controller?.abort(); controller = null;
-    content.replaceChildren(); content.setAttribute('aria-busy', 'false');
+    content.replaceChildren();
+    setLoading(false);
+    setFailure('');
     document.documentElement.classList.remove('drawer-open');
     window.scrollTo(0, scrollPosition);
     if (trigger?.isConnected) trigger.focus({preventScroll: true});
@@ -216,7 +230,9 @@ if (previewDialog && typeof previewDialog.showModal === 'function' && typeof Abo
     const current = ++version, signal = controller.signal;
     trigger = link; scrollPosition = window.scrollY;
     detail.href = endpoint.pathname.replace(/preview\/$/, '');
-    content.textContent = 'Memuat ringkasan pelanggan…'; content.setAttribute('aria-busy', 'true');
+    content.replaceChildren();
+    setFailure('');
+    setLoading(true);
     document.documentElement.classList.add('drawer-open');
     if (!previewDialog.open) previewDialog.showModal();
     previewDialog.querySelector('[data-drawer-close]').focus({preventScroll: true});
@@ -230,9 +246,7 @@ if (previewDialog && typeof previewDialog.showModal === 'function' && typeof Abo
       content.innerHTML = html;
     } catch (error) {
       if (error.name === 'AbortError' || current !== version || !previewDialog.open) return;
-      const message = document.createElement('p'); message.setAttribute('role', 'alert');
-      message.textContent = 'Ringkasan tidak dapat dimuat. Buka detail pelanggan untuk melanjutkan.';
-      content.replaceChildren(message);
-    } finally { if (current === version) content.setAttribute('aria-busy', 'false'); }
+      setFailure('Ringkasan tidak dapat dimuat. Buka detail pelanggan untuk melanjutkan.');
+    } finally { if (current === version) setLoading(false); }
   });
 }

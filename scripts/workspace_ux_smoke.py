@@ -91,14 +91,32 @@ with tempfile.TemporaryDirectory(prefix='tagihnet-workspace-ux-') as temporary:
             page.keyboard.press('Escape');page.evaluate('window.fetch=window.workspaceOriginalFetch')
             phase='error'
             endpoint=base+f'/customers/{first[0]}/preview/'
-            page.route(endpoint,lambda route:route.fulfill(status=500,content_type='text/html',body='<script>bad()</script>PRIVATE ERROR'))
-            first_link.click();expect(dialog.get_by_role('alert')).to_have_text('Ringkasan tidak dapat dimuat. Buka detail pelanggan untuk melanjutkan.')
+            pending = []
+            page.route(endpoint, lambda route: pending.append(route))
+            with page.expect_request(endpoint):
+                first_link.press('Enter')
+            content = dialog.locator('#customer-preview-content')
+            loading = dialog.get_by_text('Memuat ringkasan pelanggan…', exact=True)
+            failure = dialog.get_by_role('alert')
+            expect(loading).to_be_visible()
+            expect(dialog).to_have_attribute('aria-describedby', 'customer-preview-loading')
+            expect(content).to_have_attribute('aria-busy', 'true')
+            expect(failure).to_have_text('')
+            assert len(pending) == 1
+            pending.pop().fulfill(status=503, content_type='text/html', body='<script>bad()</script>PRIVATE ERROR')
+            expect(failure).to_have_text('Ringkasan tidak dapat dimuat. Buka detail pelanggan untuk melanjutkan.')
+            expect(loading).to_be_hidden()
+            expect(dialog).not_to_have_attribute('aria-describedby', 'customer-preview-loading')
+            expect(content).to_have_attribute('aria-busy', 'false')
+            expect(dialog.get_by_role('link', name='Buka detail pelanggan')).to_have_attribute('href', f'/customers/{first[0]}/')
+            expect(dialog.get_by_role('button', name='Tutup ringkasan pelanggan')).to_be_focused()
             assert 'PRIVATE ERROR' not in dialog.text_content()
             page.keyboard.press('Escape');page.unroute(endpoint)
             phase='responsive'
             for width in (360,768,1366,1920):
                 page.set_viewport_size({'width':width,'height':1000})
                 first_link.click();expect(dialog.get_by_role('heading',name=first[1],exact=True)).to_be_visible()
+                expect(dialog.get_by_role('alert')).to_be_empty()
                 assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
                 assert dialog.evaluate('(element)=>element.scrollWidth<=element.clientWidth')
                 if width==360:page.screenshot(path=str(evidence/'customer-drawer-mobile.png'),full_page=False)
@@ -136,7 +154,7 @@ with tempfile.TemporaryDirectory(prefix='tagihnet-workspace-ux-') as temporary:
             phase='expired_session'
             subprocess.run([sys.executable,'manage.py','shell','-c',"from core.models import Membership; from django.db.models import F; Membership.objects.filter(user__username='owner').update(session_version=F('session_version')+1)"],cwd=ROOT,env=env,check=True,stdout=subprocess.DEVNULL)
             page.get_by_role('link',name='Ringkasan '+first[1],exact=True).click()
-            expect(page.get_by_role('dialog').get_by_role('alert')).to_be_visible()
+            expect(page.get_by_role('dialog').get_by_role('alert')).to_have_text('Ringkasan tidak dapat dimuat. Buka detail pelanggan untuk melanjutkan.')
             assert not page.get_by_role('dialog').locator('input[type="password"]').count()
             assert ledger()==before and not external and not errors
             browser.close()

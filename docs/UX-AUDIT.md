@@ -31,7 +31,9 @@ Saat browser mendeteksi koneksi putus, formulir mempertahankan isian dan fokus p
 
 Pada 1 Desember 2026 WIB, Orca 48.1 dan Chromium desktop diuji pada layar virtual Debian dengan data fiktif. Speech Dispatcher dan eSpeak NG menghasilkan audio untuk label username, koneksi putus, formulir yang tertahan, koneksi kembali, dan pesan login gagal. Pesan login menyebut username atau kata sandi secara generik.
 
-Audit WCAG 2.2 AA masih memerlukan pengujian lebih luas pada pembaca layar lain, zoom, forced colors, dan perangkat sentuh. Kondisi jaringan lambat dan kegagalan penyedia peta juga masih perlu diperiksa.
+Orca juga membacakan jumlah hasil pencarian menu pada dua tata letak serta pesan pemuatan dan kegagalan ringkasan pelanggan. Browser memeriksa akses keyboard ke detail penuh dan pengembalian fokus saat dialog ditutup. [Verifikasi ruang kerja](WORKSPACE-UX.md#verifikasi)
+
+Audit WCAG 2.2 AA masih memerlukan pengujian lebih luas pada pembaca layar lain, zoom, forced colors, dan perangkat sentuh. Kondisi jaringan lambat pada alur lain dan kegagalan penyedia peta juga masih perlu diperiksa.
 
 ## Checkpoint akses
 

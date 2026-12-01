@@ -40,6 +40,10 @@ dukungan dialog/JavaScript mengikuti link biasa. Storage yang diblokir tidak
 menghalangi penggunaan. Gagal jaringan/403/404/500 atau redirect sesi berakhir
 menampilkan pesan umum dan link detail, tanpa memasukkan HTML login/error.
 
+Teks pemuatan menjadi deskripsi dialog sementara. Pesan gagal memakai area
+peringatan tetap di luar bagian yang sedang memuat. Tautan detail tetap dapat
+dijangkau dengan keyboard dan Escape mengembalikan fokus ke pemicu.
+
 ## Batas data dan keamanan
 
 `GET /customers/<pk>/preview/` memerlukan `customers`, objek tenant saat ini dan
@@ -70,6 +74,10 @@ terlambat/error/sesi berakhir, empat lebar360/768/1366/1920px, dark mode, storag
 diblokir dan tanpa JavaScript. Ledger fixture tetap sama. Regresi browser keenam
 modul bisnis juga lulus. Loop fokus eksplisit memperbaiki perilaku ShiftTab awal
 yang meninggalkan dialog pada browser pengujian.
+
+Pada 1 Desember 2026 WIB, Orca 48.1 di Chromium desktop membacakan jumlah hasil
+pencarian menu pada tata letak desktop dan seluler. Uji respons lambat diikuti
+HTTP 503 memverifikasi satu pembacaan pesan pemuatan dan satu pesan kegagalan.
 
 Gambar berikut memakai data **fiktif** dari database sementara, tanpa faktor MFA:
 

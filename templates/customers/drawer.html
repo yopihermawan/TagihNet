@@ -1,5 +1,9 @@
 <dialog id="customer-preview-dialog" class="customer-drawer" aria-labelledby="customer-preview-title">
 <div class="drawer-header"><h2 id="customer-preview-title">Ringkasan cepat pelanggan</h2><button type="button" class="icon-button" data-drawer-close aria-label="Tutup ringkasan pelanggan">×</button></div>
-<div id="customer-preview-content" class="drawer-content" aria-live="polite" aria-busy="false"></div>
+<div class="drawer-content">
+  <p id="customer-preview-loading" hidden>Memuat ringkasan pelanggan…</p>
+  <p id="customer-preview-error" role="alert" aria-atomic="true" class="visually-hidden"></p>
+  <div id="customer-preview-content" aria-live="polite" aria-busy="false"></div>
+</div>
 <footer class="drawer-footer"><a class="button primary" data-drawer-detail href="{% url 'customers' %}">Buka detail pelanggan</a><button type="button" class="button" data-drawer-close>Kembali ke daftar</button></footer>
 </dialog>
